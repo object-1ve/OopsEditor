@@ -157,9 +157,9 @@ jobs:
             src-tauri/target/release/bundle/macos/*.sig
           if-no-files-found: error
 
-  # ── Release (after all builds succeed) ───────────────────────────────────────
+  # ── Release Windows (does not wait for macOS runner availability) ───────────
   release:
-    needs: [build, build-macos]
+    needs: [build]
     runs-on: ubuntu-latest
 
     steps:
@@ -174,15 +174,12 @@ jobs:
         with:
           name: OopsEditor-Windows
 
-      - name: Download DMG installer
-        uses: actions/download-artifact@v4
-        with:
-          name: OopsEditor-macOS
-
       - name: List release assets
         run: find . -maxdepth 4 -type f | sort
 
       # updater 通道:用带签名的安装包拼装 latest.json(无签名包时脚本 exit 1 直接爆红)。
+      # 此时只有 Windows 产物,latest.json 仅包含 windows-x86_64;
+      # macOS 构建完成后由 release-macos 重新生成并补上 darwin-aarch64。
       - name: Generate latest.json for updater
         run: node .github/scripts/gen-latest-json.mjs ${{ github.ref_name }}
 
@@ -191,7 +188,7 @@ jobs:
       - name: Generate release body from git history
         run: node .github/scripts/release-body.mjs ${{ github.ref_name }} release_body.md
 
-      - name: Create GitHub Release and upload assets
+      - name: Create GitHub Release and upload Windows assets
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
@@ -201,10 +198,52 @@ jobs:
           files: |
             **/*.msi
             **/*.msi.sig
-            **/*.dmg
-            **/*.tar.gz
-            **/*.tar.gz.sig
             **/latest.json
           generate_release_notes: true
           make_latest: true
           fail_on_unmatched_files: true
+
+  # ── Release macOS (append assets once the macOS build succeeds) ─────────────
+  release-macos:
+    needs: [release, build-macos]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      # 重新下载两个平台的产物,保证 latest.json 同时包含 Windows 与 macOS 条目。
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: OopsEditor-Windows
+
+      - name: Download macOS installer
+        uses: actions/download-artifact@v4
+        with:
+          name: OopsEditor-macOS
+
+      - name: List release assets
+        run: find . -maxdepth 4 -type f | sort
+
+      - name: Regenerate latest.json with all platforms
+        run: node .github/scripts/gen-latest-json.mjs ${{ github.ref_name }}
+
+      - name: Upload macOS assets to existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=()
+          while IFS= read -r -d '' f; do
+            case "$f" in
+              *.dmg|*.tar.gz|*.tar.gz.sig|latest.json) files+=("$f") ;;
+            esac
+          done < <(find . -type f -not -path './.git/*' -print0)
+          printf 'Uploading:\n'
+          printf '  %s\n' "${files[@]}"
+          gh release upload "${{ github.ref_name }}" --clobber "${files[@]}"
