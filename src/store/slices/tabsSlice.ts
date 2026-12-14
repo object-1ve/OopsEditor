@@ -287,6 +287,9 @@ export const createTabsSlice: StateCreator<
 
   closeTab: (id: string) =>
     set((state) => {
+      const target = state.tabs.find((t) => t.id === id);
+      // 固定标签只能先取消固定再关闭，任何关闭入口都不得绕过
+      if (!target || target.isPinned) return state;
       const tabs = state.tabs.filter((t) => t.id !== id);
       const openFiles = tabs.map((tab) => tab.path);
       let activeTabId = state.activeTabId;
@@ -305,17 +308,23 @@ export const createTabsSlice: StateCreator<
 
   closeTabs: (ids: string[]) =>
     set((state) => {
-      const tabs = state.tabs.filter((t) => !ids.includes(t.id));
+      const requested = new Set(ids);
+      const closableIds = state.tabs
+        .filter((t) => requested.has(t.id) && !t.isPinned)
+        .map((t) => t.id);
+      if (closableIds.length === 0) return state;
+      const closableSet = new Set(closableIds);
+      const tabs = state.tabs.filter((t) => !closableSet.has(t.id));
       const openFiles = tabs.map((tab) => tab.path);
       let activeTabId = state.activeTabId;
-      if (activeTabId && ids.includes(activeTabId)) {
+      if (activeTabId && closableSet.has(activeTabId)) {
         activeTabId = tabs[tabs.length - 1]?.id ?? null;
       }
-      ids.forEach((id) => clearScrollMemory(id));
-      clearAutoSaveTimers(ids);
-      ids.forEach((id) => cancelScheduledTabPersist(id));
-      ids.forEach((id) => evictExcelDoc(id));
-      ids.forEach((id) => evictNotebookDoc(id));
+      closableIds.forEach((id) => clearScrollMemory(id));
+      clearAutoSaveTimers(closableIds);
+      closableIds.forEach((id) => cancelScheduledTabPersist(id));
+      closableIds.forEach((id) => evictExcelDoc(id));
+      closableIds.forEach((id) => evictNotebookDoc(id));
       persistTabsState(tabs, activeTabId);
       return { tabs, openFiles, activeTabId };
     }),
@@ -712,6 +721,8 @@ export const createTabsSlice: StateCreator<
       return;
     }
     set((state) => {
+      const target = state.secondaryTabs.find((t) => t.id === id);
+      if (!target || target.isPinned) return state;
       const tabs = state.secondaryTabs.filter((t) => t.id !== id);
       let secondaryActiveTabId = state.secondaryActiveTabId;
       if (secondaryActiveTabId === id) {
@@ -731,14 +742,20 @@ export const createTabsSlice: StateCreator<
       return;
     }
     set((state) => {
-      const tabs = state.secondaryTabs.filter((t) => !ids.includes(t.id));
+      const requested = new Set(ids);
+      const closableIds = state.secondaryTabs
+        .filter((t) => requested.has(t.id) && !t.isPinned)
+        .map((t) => t.id);
+      if (closableIds.length === 0) return state;
+      const closableSet = new Set(closableIds);
+      const tabs = state.secondaryTabs.filter((t) => !closableSet.has(t.id));
       let secondaryActiveTabId = state.secondaryActiveTabId;
-      if (secondaryActiveTabId && ids.includes(secondaryActiveTabId)) {
+      if (secondaryActiveTabId && closableSet.has(secondaryActiveTabId)) {
         secondaryActiveTabId = tabs[tabs.length - 1]?.id ?? null;
       }
-      ids.forEach((id) => clearScrollMemory(id));
-      ids.forEach((id) => evictExcelDoc(id));
-      ids.forEach((id) => evictNotebookDoc(id));
+      closableIds.forEach((id) => clearScrollMemory(id));
+      closableIds.forEach((id) => evictExcelDoc(id));
+      closableIds.forEach((id) => evictNotebookDoc(id));
       return { secondaryTabs: tabs, secondaryActiveTabId };
     });
   },

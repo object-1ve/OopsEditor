@@ -1,4 +1,5 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::time::UNIX_EPOCH;
 use tauri::menu::{Menu, MenuItem};
@@ -385,6 +386,37 @@ fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
         }
     });
     Ok(result)
+}
+
+/// 流式读取文件并计算完整 SHA-256（小写十六进制），避免大文件整块读入内存。
+fn compute_file_hash(path: &str) -> Result<String, String> {
+    use std::io::Read;
+
+    let mut file = fs::File::open(path).map_err(|e| format!("读取文件失败: {}", e))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let bytes_read = file
+            .read(&mut buffer)
+            .map_err(|e| format!("读取文件失败: {}", e))?;
+        if bytes_read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..bytes_read]);
+    }
+
+    let digest = hasher.finalize();
+    let mut hash = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hash, "{:02x}", byte);
+    }
+    Ok(hash)
+}
+
+#[tauri::command]
+async fn get_file_hash(path: String) -> Result<String, String> {
+    compute_file_hash(&path)
 }
 
 #[tauri::command]
@@ -881,6 +913,7 @@ fn generate_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         import_image_file,
         import_image_base64,
         list_dir,
+        get_file_hash,
         get_file_info,
         is_directory,
         path_exists,
@@ -995,6 +1028,51 @@ fn generate_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         // 应用内更新完成后退出，由安装器接管
         exit_app,
     ]
+}
+
+#[cfg(test)]
+mod file_hash_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static FIXTURE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn fixture_path(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "oops-hash-test-{}-{}-{:?}-{}-{}.txt",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos(),
+            std::thread::current().id(),
+            FIXTURE_SEQ.fetch_add(1, Ordering::SeqCst),
+            tag
+        ))
+    }
+
+    #[test]
+    fn hashes_file_contents_as_sha256_hex() {
+        let path = fixture_path("hello");
+        fs::write(&path, b"hello").unwrap();
+        let hash = compute_file_hash(path.to_string_lossy().as_ref()).unwrap();
+        assert_eq!(
+            hash,
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        );
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn hashes_empty_file_and_rejects_missing_file() {
+        let path = fixture_path("empty");
+        fs::write(&path, b"").unwrap();
+        let hash = compute_file_hash(path.to_string_lossy().as_ref()).unwrap();
+        assert_eq!(
+            hash,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        fs::remove_file(&path).ok();
+        assert!(compute_file_hash("Z:/oops-no-such-hash-file-xyz").is_err());
+    }
 }
 
 #[cfg(test)]

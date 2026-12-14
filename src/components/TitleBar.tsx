@@ -5,6 +5,7 @@ import { useState, useCallback, useMemo } from "react";
 import { useTabStripDensity } from "@/hooks/useTabStripDensity";
 import { useTabRename } from "@/hooks/useTabRename";
 import { useTabDragReorder } from "@/hooks/useTabDragReorder";
+import { useTabSelection } from "@/hooks/useTabSelection";
 import ContextMenu from "./ContextMenu";
 import TabRenameInput from "./TabRenameInput";
 import MaterialFileIcon from "./MaterialFileIcon";
@@ -67,8 +68,59 @@ export default function TitleBar() {
     setActiveTabInPane(id, pane);
   }, [setActiveTabInPane, pane]);
 
-  const handleClose = useCallback((e: React.MouseEvent | { stopPropagation: () => void }, tab: FileTab) => {
+  const {
+    selectedIds,
+    isSelected,
+    handleTabClick,
+    clearSelection,
+    syncSelectionForContextMenu,
+  } = useTabSelection(tabs, setActive);
+
+  const closeTabsWithConfirm = useCallback(
+    (targetTabs: FileTab[], title: string, dirtyPrefix: string) => {
+      const closableTabs = targetTabs.filter((tab) => !tab.isPinned);
+      const cleanTabs = closableTabs.filter((tab) => !tab.isDirty);
+      const dirtyTabs = closableTabs.filter((tab) => tab.isDirty);
+      if (cleanTabs.length > 0) {
+        closeTabsInPane(cleanTabs.map((tab) => tab.id), pane);
+      }
+      if (dirtyTabs.length > 0) {
+        showModal({
+          title,
+          message: `${dirtyPrefix}${dirtyTabs.length} 个文件尚未保存，关闭将丢失更改。确定要全部关闭吗？`,
+          kind: "warning",
+          onConfirm: () => closeTabsInPane(dirtyTabs.map((tab) => tab.id), pane),
+        });
+      }
+    },
+    [closeTabsInPane, showModal, pane],
+  );
+
+  const handleCloseSelected = useCallback(() => {
+    const selectedSet = new Set(selectedIds);
+    const selectedTabs = tabs.filter((tab) => selectedSet.has(tab.id));
+    if (selectedTabs.length === 0) return;
+    const targetTabs = selectedTabs.filter((tab) => !tab.isPinned);
+    const pinnedCount = selectedTabs.length - targetTabs.length;
+    clearSelection();
+    if (targetTabs.length === 0) {
+      if (pinnedCount > 0) {
+        showNotification(`选中的 ${pinnedCount} 个标签页已固定，取消固定后才能关闭`, "info");
+      }
+      return;
+    }
+    closeTabsWithConfirm(targetTabs, "确认关闭选中的文件", "选中的 ");
+    if (pinnedCount > 0) {
+      showNotification(`已跳过 ${pinnedCount} 个固定标签页`, "info");
+    }
+  }, [selectedIds, tabs, clearSelection, closeTabsWithConfirm, showNotification]);
+
+  const handleCloseSingle = useCallback((e: React.MouseEvent | { stopPropagation: () => void }, tab: FileTab) => {
     e.stopPropagation();
+    if (tab.isPinned) {
+      showNotification(`标签页 "${tab.name}" 已固定，取消固定后才能关闭`, "info");
+      return;
+    }
     if (tab.isDirty) {
       showModal({
         title: "确认关闭",
@@ -79,85 +131,71 @@ export default function TitleBar() {
     } else {
       closeTabInPane(tab.id, pane);
     }
-  }, [closeTabInPane, showModal, pane]);
+  }, [closeTabInPane, showModal, pane, showNotification]);
+
+  // 多选状态下点击任一选中标签的关闭按钮：关闭全部选中标签
+  const handleClose = useCallback((e: React.MouseEvent | { stopPropagation: () => void }, tab: FileTab) => {
+    e.stopPropagation();
+    if (selectedIds.length > 1 && selectedIds.includes(tab.id)) {
+      handleCloseSelected();
+      return;
+    }
+    handleCloseSingle(e, tab);
+  }, [selectedIds, handleCloseSelected, handleCloseSingle]);
 
   const [contextMenu, setContextMenu] = useState<{ x: number, y: number, tabId: string } | null>(null);
 
   const handleContextMenu = (e: React.MouseEvent, tabId: string) => {
     e.preventDefault();
     e.stopPropagation();
+    syncSelectionForContextMenu(tabId);
     setContextMenu({ x: e.clientX, y: e.clientY, tabId });
   };
 
   const handleCloseOthers = useCallback(() => {
     if (!contextMenu) return;
-    const currentTabId = contextMenu.tabId;
-    const otherTabs = tabs.filter(t => t.id !== currentTabId);
-    const cleanTabs = otherTabs.filter(t => !t.isDirty);
-    const dirtyTabs = otherTabs.filter(t => t.isDirty);
-
-    if (cleanTabs.length > 0) {
-      closeTabsInPane(cleanTabs.map((tab) => tab.id), pane);
-    }
-    if (dirtyTabs.length > 0) {
-      showModal({
-        title: "确认关闭其他文件",
-        message: `有 ${dirtyTabs.length} 个文件尚未保存，关闭将丢失更改。确定要全部关闭吗？`,
-        kind: "warning",
-        onConfirm: () => closeTabsInPane(dirtyTabs.map((tab) => tab.id), pane),
-      });
-    }
+    clearSelection();
+    closeTabsWithConfirm(
+      tabs.filter(t => t.id !== contextMenu.tabId),
+      "确认关闭其他文件",
+      "有 ",
+    );
     setContextMenu(null);
-  }, [contextMenu, tabs, closeTabsInPane, showModal, pane]);
+  }, [contextMenu, tabs, closeTabsWithConfirm, clearSelection]);
 
   const handleCloseLeft = useCallback(() => {
     if (!contextMenu) return;
-    const currentTabId = contextMenu.tabId;
-    const idx = tabs.findIndex(t => t.id === currentTabId);
-    const leftTabs = tabs.slice(0, idx);
-    const cleanTabs = leftTabs.filter(t => !t.isDirty);
-    const dirtyTabs = leftTabs.filter(t => t.isDirty);
-
-    if (cleanTabs.length > 0) {
-      closeTabsInPane(cleanTabs.map((tab) => tab.id), pane);
+    const idx = tabs.findIndex(t => t.id === contextMenu.tabId);
+    if (idx === -1) {
+      setContextMenu(null);
+      return;
     }
-    if (dirtyTabs.length > 0) {
-      showModal({
-        title: "确认关闭左侧文件",
-        message: `左侧有 ${dirtyTabs.length} 个文件尚未保存，关闭将丢失更改。确定要全部关闭吗？`,
-        kind: "warning",
-        onConfirm: () => closeTabsInPane(dirtyTabs.map((tab) => tab.id), pane),
-      });
-    }
+    clearSelection();
+    closeTabsWithConfirm(tabs.slice(0, idx), "确认关闭左侧文件", "左侧有 ");
     setContextMenu(null);
-  }, [contextMenu, tabs, closeTabsInPane, showModal, pane]);
+  }, [contextMenu, tabs, closeTabsWithConfirm, clearSelection]);
 
   const handleCloseRight = useCallback(() => {
     if (!contextMenu) return;
-    const currentTabId = contextMenu.tabId;
-    const idx = tabs.findIndex(t => t.id === currentTabId);
-    const rightTabs = tabs.slice(idx + 1);
-    const cleanTabs = rightTabs.filter(t => !t.isDirty);
-    const dirtyTabs = rightTabs.filter(t => t.isDirty);
-
-    if (cleanTabs.length > 0) {
-      closeTabsInPane(cleanTabs.map((tab) => tab.id), pane);
+    const idx = tabs.findIndex(t => t.id === contextMenu.tabId);
+    if (idx === -1) {
+      setContextMenu(null);
+      return;
     }
-    if (dirtyTabs.length > 0) {
-      showModal({
-        title: "确认关闭右侧文件",
-        message: `右侧有 ${dirtyTabs.length} 个文件尚未保存，关闭将丢失更改。确定要全部关闭吗？`,
-        kind: "warning",
-        onConfirm: () => closeTabsInPane(dirtyTabs.map((tab) => tab.id), pane),
-      });
-    }
+    clearSelection();
+    closeTabsWithConfirm(tabs.slice(idx + 1), "确认关闭右侧文件", "右侧有 ");
     setContextMenu(null);
-  }, [contextMenu, tabs, closeTabsInPane, showModal, pane]);
+  }, [contextMenu, tabs, closeTabsWithConfirm, clearSelection]);
 
   const handleTransferToOtherPane = useCallback(() => {
     if (!contextMenu || !isSplit) return;
     const tab = tabs.find(t => t.id === contextMenu.tabId);
     if (!tab) return;
+    if (tab.isPinned) {
+      showNotification(`标签页 "${tab.name}" 已固定，取消固定后才能转移`, "info");
+      setContextMenu(null);
+      return;
+    }
 
     const targetPane = "secondary" as const;
     closeTabInPane(tab.id, pane);
@@ -230,13 +268,38 @@ export default function TitleBar() {
     if (!contextMenu) return [];
     const tab = tabs.find(t => t.id === contextMenu.tabId);
     if (!tab) return [];
-    // 会话标签不是磁盘文件：只提供关闭动作
+    const isMultiSelection = selectedIds.length > 1 && selectedIds.includes(tab.id);
+    // 会话标签不是磁盘文件：只提供固定与关闭动作
     if (isChatTab(tab)) {
       return [
+        ...(tab.isPinned
+          ? [
+              {
+                label: "取消固定标签页",
+                icon: <PinOff size={14} />,
+                onClick: () => {
+                  unpinTab(tab.id);
+                  showNotification(`已取消固定标签页: ${tab.name}`, "info");
+                },
+              },
+            ]
+          : [
+              {
+                label: "固定标签页",
+                icon: <Pin size={14} />,
+                onClick: () => {
+                  pinTab(tab.id);
+                  showNotification(`已固定标签页: ${tab.name}`, "success");
+                },
+              },
+            ]),
+        { separator: true, label: "", onClick: () => {} },
         {
-          label: "关闭标签页",
+          label: isMultiSelection ? `关闭选中的 ${selectedIds.length} 个标签页` : "关闭标签页",
           icon: <X size={14} />,
-          onClick: () => handleClose({ stopPropagation: () => {} }, tab),
+          onClick: isMultiSelection
+            ? handleCloseSelected
+            : () => handleClose({ stopPropagation: () => {} }, tab),
         },
       ];
     }
@@ -361,12 +424,14 @@ export default function TitleBar() {
       },
       { separator: true, label: "", onClick: () => {} },
       {
-        label: "关闭标签页",
+        label: isMultiSelection ? `关闭选中的 ${selectedIds.length} 个标签页` : "关闭标签页",
         icon: <X size={14} />,
-        onClick: () => handleClose({ stopPropagation: () => {} }, tab)
+        onClick: isMultiSelection
+          ? handleCloseSelected
+          : () => handleClose({ stopPropagation: () => {} }, tab)
       },
     ];
-  }, [contextMenu, tabs, defaultFolders, pinnedFiles, handleClose, handleCloseOthers, handleCloseLeft, handleCloseRight, handleSaveToDefaultFolder, handleTransferToOtherPane, pinFile, pinTab, reloadTabFromDisk, showNotification, unpinFile, isSplit, revealPathInSidebar, rename, unpinTab]);
+  }, [contextMenu, tabs, selectedIds, defaultFolders, pinnedFiles, handleClose, handleCloseSelected, handleCloseOthers, handleCloseLeft, handleCloseRight, handleSaveToDefaultFolder, handleTransferToOtherPane, pinFile, pinTab, reloadTabFromDisk, showNotification, unpinFile, isSplit, revealPathInSidebar, rename, unpinTab]);
   const handleTabDoubleClick = useCallback(async (tab: FileTab) => {
     // 与点击的标签页保持同一文件类型：聊天标签页没有文件后缀，仍按 md 新建
     const extension = isChatTab(tab) ? ".md" : getFileExtension(tab.name);
@@ -423,24 +488,31 @@ export default function TitleBar() {
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             const isPreviewTab = Boolean(tab.isPreviewTab);
+            const tabSelected = isSelected(tab.id);
             return (
             <div
               key={tab.id}
               className={`group relative flex items-center gap-1.5 px-3 h-full text-sm cursor-pointer transition-all duration-150 min-w-10 shrink select-none ${
                 isActive
                   ? "bg-primary text-text-primary"
-                  : "bg-secondary text-text-muted hover:text-text-secondary hover:bg-surface/50"
-              } ${hideClose ? "tab-no-close" : ""} ${hideName && rename.renamingTabId !== tab.id ? "tab-icon-only" : ""} ${drag.draggingTabId === tab.id ? "opacity-50" : ""}`}
+                  : tabSelected
+                    ? "bg-accent/15 text-text-primary hover:bg-accent/20"
+                    : "bg-secondary text-text-muted hover:text-text-secondary hover:bg-surface/50"
+              } ${tabSelected ? "ring-1 ring-inset ring-accent/80" : ""} ${hideClose ? "tab-no-close" : ""} ${hideName && rename.renamingTabId !== tab.id ? "tab-icon-only" : ""} ${drag.draggingTabId === tab.id ? "opacity-50" : ""}`}
               data-tab-id={tab.id}
-              onClick={() => setActive(tab.id)}
-              onDoubleClick={() => handleTabDoubleClick(tab)}
+              data-tab-selected={tabSelected ? "true" : undefined}
+              onClick={(e) => handleTabClick(e, tab)}
+              onDoubleClick={(e) => {
+                if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+                void handleTabDoubleClick(tab);
+              }}
               onContextMenu={(e) => handleContextMenu(e, tab.id)}
               onPointerDown={(e) => drag.onTabPointerDown(e, tab.id)}
               onMouseEnter={() => !isChatTab(tab) && setHoveredPath(tab.path)}
               onMouseLeave={() => setHoveredPath(null)}
               title={
                 tab.isPinned
-                  ? "已固定标签页：不受标签页数量上限自动关闭"
+                  ? "已固定标签页：取消固定前不会被关闭"
                   : isPreviewTab
                     ? "预览标签页：双击文件或编辑内容后固定"
                     : undefined
@@ -489,13 +561,15 @@ export default function TitleBar() {
                 <span className={`tab-name truncate max-w-28 ${isPreviewTab ? "italic" : ""}`}>{tab.name}</span>
               )}
               {tab.isDirty && <span className="tab-dirty text-accent-warm text-xs shrink-0">&#9679;</span>}
-              <button
-                className="tab-close ml-0.5 p-0.5 rounded opacity-0 group-hover:opacity-100 hover:bg-surface transition-all shrink-0 cursor-pointer text-text-muted hover:text-text-primary"
-                onClick={(e) => handleClose(e, tab)}
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                <X size={11} />
-              </button>
+              {!tab.isPinned && (
+                <button
+                  className="tab-close ml-0.5 p-0.5 rounded opacity-0 group-hover:opacity-100 hover:bg-surface transition-all shrink-0 cursor-pointer text-text-muted hover:text-text-primary"
+                  onClick={(e) => handleClose(e, tab)}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                >
+                  <X size={11} />
+                </button>
+              )}
             </div>
             );
           })}

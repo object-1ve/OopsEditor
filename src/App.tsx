@@ -26,10 +26,11 @@ import ChatView from "@/components/chat/ChatView";
 import { isChatTab } from "@/types";
 import ImageLightbox from "@/components/ImageLightbox";
 import { dispatchPathsToChat, isPointInsideChatDropZone, notifyChatDragOver } from "@/components/chat/dropTarget";
-import { version as APP_VERSION } from "../package.json";
 import { DEFAULT_WINDOW_SIZE, DEFAULT_WINDOW_POSITION, isValidRestoredWindowSize, isValidRestoredWindowPosition } from "@/hooks/useAppInit";
 import { handleDroppedPath } from "@/hooks/useDragDrop";
 import { startExternalSync, stopExternalSync } from "@/services/externalSync";
+import { useActiveFileHash } from "@/hooks/useActiveFileHash";
+import { copyTextToClipboard } from "@/utils/clipboard";
 
 function App() {
   const isLeftSidebarCollapsed = useEditorStore(s => s.isLeftSidebarCollapsed);
@@ -68,6 +69,14 @@ function App() {
   const imagePreview = useEditorStore(s => s.imagePreview);
   const rootPaths = useEditorStore(s => s.rootPaths);
   const loadChatSessions = useEditorStore(s => s.loadChatSessions);
+
+  const activePaneTab = useMemo(() => {
+    if (isSplit && focusedPane === 'secondary') {
+      return secondaryTabs.find(t => t.id === secondaryActiveTabId);
+    }
+    return tabs.find(t => t.id === activeTabId);
+  }, [isSplit, focusedPane, secondaryTabs, secondaryActiveTabId, tabs, activeTabId]);
+  const activeFileHash = useActiveFileHash(activePaneTab);
 
   const [isDragging, setIsDragging] = useState(false);
   const [isDraggingOverTerminal, setIsDraggingOverTerminal] = useState(false);
@@ -850,37 +859,37 @@ function App() {
 
             <span className="text-border mx-1">|</span>
 
-            <div className="flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-accent/60 status-dot" />
-              <span>就绪</span>
-            </div>
-            <span className="text-border">|</span>
-            <span>OopsEditor <span className="text-text-muted/80 text-[10px]">v{APP_VERSION}</span></span>
             <div className="flex-1 flex items-center px-4 overflow-hidden">
               {(() => {
                 let displayPath = hoveredPath ?? null;
 
                 if (!displayPath) {
-                  let activeTab = null;
-                  if (isSplit && focusedPane === 'secondary') {
-                    activeTab = secondaryTabs.find(t => t.id === secondaryActiveTabId);
-                  } else {
-                    activeTab = tabs.find(t => t.id === activeTabId);
-                  }
-                  displayPath = activeTab && !isChatTab(activeTab) ? activeTab.path : null;
+                  displayPath = activePaneTab && !isChatTab(activePaneTab) ? activePaneTab.path : null;
                 }
 
                 if (displayPath) {
                   return (
-                    <span className="text-accent/70 truncate animate-in fade-in slide-in-from-left-2 duration-200 font-mono text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => void copyTextToClipboard(displayPath, "文件路径已复制到剪贴板")}
+                      className="min-w-0 max-w-full truncate cursor-pointer text-left font-mono text-[10px] text-accent/70 transition-colors hover:text-accent"
+                      title="点击复制文件路径"
+                    >
                       {displayPath}
-                    </span>
+                    </button>
                   );
                 }
                 return null;
               })()}
             </div>
-            <span className="hidden sm:inline text-text-muted/85">拖拽文件到窗口打开</span>
+            {activeFileHash && (
+              <span
+                className="hidden sm:inline font-mono text-[10px] text-text-muted/85"
+                title={`当前文件 SHA-256：${activeFileHash}`}
+              >
+                SHA-256: {activeFileHash.slice(0, 12)}
+              </span>
+            )}
             <span className="text-border mx-1">|</span>
             <button
               onClick={toggleSplit}
