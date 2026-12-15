@@ -16,7 +16,7 @@ const EMPTY_NOTEBOOK = `${JSON.stringify(
 function initialContentForExtension(extension: string): string {
   switch (extension.toLowerCase()) {
     case ".json":
-      return "{}\n";
+      return "";
     case ".ipynb":
       return EMPTY_NOTEBOOK;
     default:
