@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronLeft, ChevronRight, CopyX, Locate, Pencil, Pin, PinOff, RefreshCw, Save, X } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CopyX, FileJson, FileText, Locate, Pencil, Pin, PinOff, RefreshCw, Save, X } from "lucide-react";
 import { useEditorStore } from "@/store/editor";
 import { invoke } from "@tauri-apps/api/core";
 import { useState, useCallback, useMemo } from "react";
@@ -6,14 +6,14 @@ import { useTabStripDensity } from "@/hooks/useTabStripDensity";
 import { useTabRename } from "@/hooks/useTabRename";
 import { useTabDragReorder } from "@/hooks/useTabDragReorder";
 import { useTabSelection } from "@/hooks/useTabSelection";
+import { useCreateNewFile } from "@/hooks/useCreateNewFile";
 import ContextMenu from "./ContextMenu";
 import TabRenameInput from "./TabRenameInput";
 import MaterialFileIcon from "./MaterialFileIcon";
 import WindowControls from "./WindowControls";
 import { saveTab } from "@/services/editorSave";
-import { detectLanguage, isChatTab, type FileTab } from "@/types";
+import { isChatTab, type FileTab } from "@/types";
 import { MessagesSquare } from "lucide-react";
-import { formatTimestampName } from "@/utils/format";
 import { getFileExtension } from "@/utils/path";
 
 const buildChildPath = (basePath: string, fileName: string) => {
@@ -53,13 +53,13 @@ export default function TitleBar() {
   const reloadTabFromDisk = useEditorStore(s => s.reloadTabFromDisk);
   const showModal = useEditorStore(s => s.showModal);
   const setHoveredPath = useEditorStore(s => s.setHoveredPath);
-  const defaultSavePath = useEditorStore(s => s.defaultSavePath);
   const revealPathInSidebar = useEditorStore(s => s.revealPathInSidebar);
 
   const isSecondary = false; // TitleBar always handles primary pane
   const pane = "primary" as const;
   const isFocused = isSplit && focusedPane === pane;
   const { ref: tabStripRef, hideClose, hideName } = useTabStripDensity(tabs.length);
+  const createNewFile = useCreateNewFile(pane);
   const rename = useTabRename();
   const drag = useTabDragReorder(pane);
 
@@ -144,13 +144,22 @@ export default function TitleBar() {
   }, [selectedIds, handleCloseSelected, handleCloseSingle]);
 
   const [contextMenu, setContextMenu] = useState<{ x: number, y: number, tabId: string } | null>(null);
+  const [blankContextMenu, setBlankContextMenu] = useState<{ x: number; y: number } | null>(null);
 
   const handleContextMenu = (e: React.MouseEvent, tabId: string) => {
     e.preventDefault();
     e.stopPropagation();
     syncSelectionForContextMenu(tabId);
+    setBlankContextMenu(null);
     setContextMenu({ x: e.clientX, y: e.clientY, tabId });
   };
+
+  const handleBlankContextMenu = useCallback((e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("[data-tab-id]")) return;
+    e.preventDefault();
+    setContextMenu(null);
+    setBlankContextMenu({ x: e.clientX, y: e.clientY });
+  }, []);
 
   const handleCloseOthers = useCallback(() => {
     if (!contextMenu) return;
@@ -432,40 +441,29 @@ export default function TitleBar() {
       },
     ];
   }, [contextMenu, tabs, selectedIds, defaultFolders, pinnedFiles, handleClose, handleCloseSelected, handleCloseOthers, handleCloseLeft, handleCloseRight, handleSaveToDefaultFolder, handleTransferToOtherPane, pinFile, pinTab, reloadTabFromDisk, showNotification, unpinFile, isSplit, revealPathInSidebar, rename, unpinTab]);
-  const handleTabDoubleClick = useCallback(async (tab: FileTab) => {
+  const handleTabDoubleClick = useCallback((tab: FileTab) => {
     // 与点击的标签页保持同一文件类型：聊天标签页没有文件后缀，仍按 md 新建
     const extension = isChatTab(tab) ? ".md" : getFileExtension(tab.name);
-    const fileName = `${formatTimestampName()}${extension}`;
-    const savePath = defaultSavePath || defaultFolders[0]?.path || "";
-    if (!savePath) {
-      showNotification("请先在设置中配置默认文件保存路径", "error");
-      return;
-    }
-    const filePath = buildChildPath(savePath, fileName);
+    void createNewFile(extension);
+  }, [createNewFile]);
 
-    try {
-      await invoke("save_file", { path: filePath, content: "" });
-
-      const newTab = {
-        id: filePath,
-        name: fileName,
-        path: filePath,
-        language: detectLanguage(fileName).language,
-        content: "",
-        isDirty: false,
-      };
-      openTabInPane(newTab, pane);
-
-      showNotification(`已创建并打开新文件: ${fileName}`, "success");
-
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent("file-refresh", { detail: { path: savePath } }));
-      }, 200);
-    } catch (err) {
-      console.error("Failed to create file:", err);
-      showNotification(`创建文件失败: ${err}`, "error");
-    }
-  }, [defaultFolders, defaultSavePath, openTabInPane, pane, showNotification]);
+  const newFileMenuItems = useMemo(() => [
+    {
+      label: "新建 JSON 文件 (.json)",
+      icon: <FileJson size={14} />,
+      onClick: () => void createNewFile(".json"),
+    },
+    {
+      label: "新建 Notebook 文件 (.ipynb)",
+      icon: <BookOpen size={14} />,
+      onClick: () => void createNewFile(".ipynb"),
+    },
+    {
+      label: "新建 Markdown 文件 (.md)",
+      icon: <FileText size={14} />,
+      onClick: () => void createNewFile(".md"),
+    },
+  ], [createNewFile]);
 
 
   return (
@@ -482,6 +480,7 @@ export default function TitleBar() {
         data-tauri-drag-region
         data-tab-strip
         onClickCapture={drag.onClickCapture}
+        onContextMenu={handleBlankContextMenu}
         className="flex items-center flex-1 overflow-x-auto h-full relative"
       >
         <div className="flex items-center min-w-0 h-full">
@@ -588,6 +587,15 @@ export default function TitleBar() {
           y={contextMenu.y}
           items={contextMenuItems}
           onClose={() => setContextMenu(null)}
+        />
+      )}
+
+      {blankContextMenu && (
+        <ContextMenu
+          x={blankContextMenu.x}
+          y={blankContextMenu.y}
+          items={newFileMenuItems}
+          onClose={() => setBlankContextMenu(null)}
         />
       )}
     </div>
