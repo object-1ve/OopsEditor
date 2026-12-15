@@ -74,7 +74,7 @@ export default function TitleBar() {
     handleTabClick,
     clearSelection,
     syncSelectionForContextMenu,
-  } = useTabSelection(tabs, setActive);
+  } = useTabSelection(tabs, setActive, activeTabId);
 
   const closeTabsWithConfirm = useCallback(
     (targetTabs: FileTab[], title: string, dirtyPrefix: string) => {

@@ -12,6 +12,7 @@ import type { FileTab } from "@/types";
 export function useTabSelection(
   tabs: FileTab[],
   onActivate: (id: string) => void,
+  activeTabId?: string | null,
 ) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [anchorId, setAnchorId] = useState<string | null>(null);
@@ -72,6 +73,9 @@ export function useTabSelection(
         event.preventDefault();
         setSelectedIds((prev) => {
           const next = new Set(prev);
+          // 从单选/激活态第一次 Ctrl/Cmd 点击时，把当前激活标签纳入多选，
+          // 与 Shift 范围选择包含锚点标签的行为保持一致。
+          if (next.size === 0 && activeTabId) next.add(activeTabId);
           if (next.has(tab.id)) next.delete(tab.id);
           else next.add(tab.id);
           return Array.from(next);
@@ -85,7 +89,7 @@ export function useTabSelection(
       setAnchorId(tab.id);
       onActivate(tab.id);
     },
-    [tabs, anchorId, onActivate],
+    [tabs, anchorId, onActivate, activeTabId],
   );
 
   const clearSelection = useCallback(() => {

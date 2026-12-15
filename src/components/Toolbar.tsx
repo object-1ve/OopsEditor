@@ -80,7 +80,7 @@ const tabs = useEditorStore(s => s.tabs);
     handleTabClick,
     clearSelection,
     syncSelectionForContextMenu,
-  } = useTabSelection(paneTabs, setActive);
+  } = useTabSelection(paneTabs, setActive, paneActiveTabId);
 
   const closeTabsWithConfirm = useCallback(
     (targetTabs: FileTab[], title: string, dirtyPrefix: string) => {
