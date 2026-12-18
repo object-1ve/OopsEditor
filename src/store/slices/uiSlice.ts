@@ -11,8 +11,10 @@ import type {
 } from "@/store/types";
 import {
   saveSetting,
+  DEFAULT_FILE_EXTENSION,
   DEFAULT_MAX_OPEN_TABS,
   DEFAULT_MAX_RECENT_FILES,
+  sanitizeDefaultFileExtension,
   sanitizeMaxOpenTabs,
   sanitizeMaxRecentFiles,
   sanitizeRecentFiles,
@@ -38,6 +40,7 @@ export const createUiSlice: StateCreator<
     | "setCaptureProtection"
     | "maxOpenTabs"
     | "defaultSavePath"
+    | "defaultFileExtension"
     | "maxRecentFolders"
     | "recentFiles"
     | "maxRecentFiles"
@@ -65,6 +68,7 @@ export const createUiSlice: StateCreator<
     | "setAutoSaveOnEdit"
     | "setMaxOpenTabs"
     | "setDefaultSavePath"
+    | "setDefaultFileExtension"
     | "setMaxRecentFolders"
     | "recordRecentFile"
     | "setRecentFiles"
@@ -90,6 +94,7 @@ export const createUiSlice: StateCreator<
   autoSaveOnEdit: false,
   maxOpenTabs: DEFAULT_MAX_OPEN_TABS,
   defaultSavePath: '',
+  defaultFileExtension: DEFAULT_FILE_EXTENSION,
   maxRecentFolders: 20,
   recentFiles: [],
   maxRecentFiles: DEFAULT_MAX_RECENT_FILES,
@@ -180,6 +185,12 @@ export const createUiSlice: StateCreator<
   setDefaultSavePath: (path: string) => {
     set({ defaultSavePath: path });
     saveSetting("defaultSavePath", path);
+  },
+
+  setDefaultFileExtension: (extension: string) => {
+    const normalized = sanitizeDefaultFileExtension(extension);
+    set({ defaultFileExtension: normalized });
+    void saveSetting("defaultFileExtension", normalized);
   },
 
   /**

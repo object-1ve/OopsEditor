@@ -17,6 +17,7 @@ import {
   MAX_RECENT_FILES_LIMIT,
   MIN_OPEN_TABS_LIMIT,
   MIN_RECENT_FILES_LIMIT,
+  sanitizeDefaultFileExtension,
 } from "@/utils/settings";
 import { FONT_FILE_FILTER } from "@/services/customFont";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -105,6 +106,8 @@ export default function SettingsModal() {
     setMaxOpenTabs,
     defaultSavePath,
     setDefaultSavePath,
+    defaultFileExtension,
+    setDefaultFileExtension,
     maxRecentFolders,
     setMaxRecentFolders,
     maxRecentFiles,
@@ -121,6 +124,8 @@ export default function SettingsModal() {
   const [isFontBusy, setIsFontBusy] = useState(false);
   // 代理输入草稿：失焦/回车才落库，避免每敲一个字符写一次 SQLite
   const [proxyDraft, setProxyDraft] = useState(updateProxy);
+  // 默认文件后缀输入草稿（不含前导点）：失焦/回车才规范化并落库
+  const [extensionDraft, setExtensionDraft] = useState(defaultFileExtension.replace(/^\./, ""));
   /** 左侧分类：每次打开设置都回到第一项 */
   const [activeTab, setActiveTab] = useState<SettingsTabId>("editor");
 
@@ -141,15 +146,26 @@ export default function SettingsModal() {
   useEffect(() => {
     if (isSettingsOpen) {
       setProxyDraft(updateProxy);
+      setExtensionDraft(defaultFileExtension.replace(/^\./, ""));
       setActiveTab("editor");
     }
-  }, [isSettingsOpen, updateProxy]);
+    // 仅在打开设置时重置草稿，避免提交某一项时覆盖另一项未提交的输入
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSettingsOpen]);
 
   const commitProxy = useCallback(() => {
     if (proxyDraft.trim() !== updateProxy) {
       setUpdateProxy(proxyDraft);
     }
   }, [proxyDraft, setUpdateProxy, updateProxy]);
+
+  const commitDefaultExtension = useCallback(() => {
+    const normalized = sanitizeDefaultFileExtension(extensionDraft);
+    if (normalized !== defaultFileExtension) {
+      setDefaultFileExtension(normalized);
+    }
+    setExtensionDraft(normalized.slice(1));
+  }, [defaultFileExtension, extensionDraft, setDefaultFileExtension]);
 
   useEffect(() => {
     if (!isSettingsOpen) {
@@ -376,6 +392,31 @@ export default function SettingsModal() {
                     </div>
                   )}
                 </SettingsCard>
+                <SettingsCard
+                  title="默认文件后缀"
+                  description="在左侧边栏新建文件，或顶部栏创建默认文件时使用的扩展名；填错会自动恢复为 .md。"
+                  action={
+                    <div className="flex shrink-0 items-center rounded-md border border-border bg-surface pl-2.5 transition-colors focus-within:border-accent">
+                      <span className="text-sm text-text-muted">.</span>
+                      <input
+                        aria-label="默认文件后缀"
+                        value={extensionDraft}
+                        onChange={(event) => setExtensionDraft(event.currentTarget.value)}
+                        onBlur={commitDefaultExtension}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.currentTarget.blur();
+                          }
+                        }}
+                        placeholder="md"
+                        spellCheck={false}
+                        maxLength={20}
+                        className="w-20 bg-transparent px-1 py-1.5 text-sm text-text outline-none"
+                        title="设置新建默认文件的后缀（不含前导点）"
+                      />
+                    </div>
+                  }
+                />
                 <SettingsCard
                   title="最近文件夹保存条数"
                   description="记录最近打开的文件夹数量，超过上限后自动清理最旧的记录。"

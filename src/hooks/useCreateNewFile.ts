@@ -47,18 +47,24 @@ async function resolveAvailablePath(basePath: string): Promise<string> {
 
 /**
  * 在默认保存路径下新建并打开文件。
- * 供顶部栏双击标签（沿用原扩展名）与右键空白区域（json/ipynb/md）复用。
+ * 供顶部栏双击标签（沿用原扩展名）与右键空白区域（默认文件/json/ipynb/md）复用；
+ * 不传 extension 时使用设置中的默认文件后缀。
  */
 export function useCreateNewFile(pane: EditorPane) {
   const defaultFolders = useEditorStore((s) => s.defaultFolders);
   const defaultSavePath = useEditorStore((s) => s.defaultSavePath);
+  const defaultFileExtension = useEditorStore((s) => s.defaultFileExtension);
   const openTabInPane = useEditorStore((s) => s.openTabInPane);
   const showNotification = useEditorStore((s) => s.showNotification);
 
   return useCallback(
-    async (extension: string) => {
+    async (extension?: string) => {
+      const requestedExtension =
+        extension === undefined ? defaultFileExtension : extension.trim();
       const normalizedExtension =
-        extension && !extension.startsWith(".") ? `.${extension}` : extension;
+        requestedExtension && !requestedExtension.startsWith(".")
+          ? `.${requestedExtension}`
+          : requestedExtension;
       const fileName = `${formatTimestampName()}${normalizedExtension}`;
       const savePath = defaultSavePath || defaultFolders[0]?.path || "";
       if (!savePath) {
@@ -96,6 +102,6 @@ export function useCreateNewFile(pane: EditorPane) {
         showNotification(`创建文件失败: ${err}`, "error");
       }
     },
-    [defaultFolders, defaultSavePath, openTabInPane, pane, showNotification],
+    [defaultFileExtension, defaultFolders, defaultSavePath, openTabInPane, pane, showNotification],
   );
 }

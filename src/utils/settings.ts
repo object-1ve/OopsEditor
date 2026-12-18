@@ -9,6 +9,7 @@ export const MAX_OPEN_TABS_LIMIT = 50;
 export const DEFAULT_MAX_RECENT_FILES = 20;
 export const MIN_RECENT_FILES_LIMIT = 1;
 export const MAX_RECENT_FILES_LIMIT = 100;
+export const DEFAULT_FILE_EXTENSION = '.md';
 
 export function sanitizeMaxOpenTabs(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -29,6 +30,16 @@ export function sanitizeMaxRecentFiles(value: unknown): number {
     MAX_RECENT_FILES_LIMIT,
     Math.max(MIN_RECENT_FILES_LIMIT, Math.round(value)),
   );
+}
+
+/** 规范化默认文件后缀：统一为 ".ext" 形式，空值或含非法字符时回退到 .md */
+export function sanitizeDefaultFileExtension(value: unknown): string {
+  if (typeof value !== 'string') return DEFAULT_FILE_EXTENSION;
+  const extension = value.trim().replace(/^\.+/, '').replace(/\.+$/, '');
+  if (!extension || /[\\/:*?"<>|\s]/.test(extension)) {
+    return DEFAULT_FILE_EXTENSION;
+  }
+  return `.${extension}`;
 }
 
 /** 清洗最近文件列表：保留字符串、去重、按上限截断 */
@@ -73,6 +84,8 @@ export interface AppSettings {
   sidebarSortOrder: 'asc' | 'desc';
   rootPathOrder?: string[];
   defaultSavePath: string;
+  /** 新建默认文件时使用的扩展名（含前导点，如 .md） */
+  defaultFileExtension: string;
   maxRecentFolders: number;
   recentFiles: string[];
   maxRecentFiles: number;
@@ -131,6 +144,7 @@ export const defaultSettings: AppSettings = {
   sidebarSortField: 'modified',
   sidebarSortOrder: 'desc',
   defaultSavePath: '',
+  defaultFileExtension: DEFAULT_FILE_EXTENSION,
   maxRecentFolders: 20,
   recentFiles: [],
   maxRecentFiles: DEFAULT_MAX_RECENT_FILES,
@@ -214,6 +228,9 @@ export async function loadSettings(): Promise<AppSettings> {
 
     const savedDefaultSavePath = get<string>('defaultSavePath');
     if (typeof savedDefaultSavePath === 'string') settings.defaultSavePath = savedDefaultSavePath;
+
+    const savedDefaultFileExtension = get<string>('defaultFileExtension');
+    settings.defaultFileExtension = sanitizeDefaultFileExtension(savedDefaultFileExtension);
 
     const savedMaxRecentFolders = get<number>('maxRecentFolders');
     if (typeof savedMaxRecentFolders === 'number' && Number.isFinite(savedMaxRecentFolders)) {

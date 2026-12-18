@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CopyX, FileJson, FileText, Locate, Pencil, Pin, PinOff, RefreshCw, Save, X } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CopyX, FileJson, FilePlus, FileText, Locate, Pencil, Pin, PinOff, RefreshCw, Save, X } from "lucide-react";
 import { useEditorStore } from "@/store/editor";
 import { invoke } from "@tauri-apps/api/core";
 import { useState, useCallback, useMemo } from "react";
@@ -44,6 +44,7 @@ export default function TitleBar() {
   const openTabInPane = useEditorStore(s => s.openTabInPane);
   const showNotification = useEditorStore(s => s.showNotification);
   const defaultFolders = useEditorStore(s => s.defaultFolders);
+  const defaultFileExtension = useEditorStore(s => s.defaultFileExtension);
   const pinnedFiles = useEditorStore(s => s.pinnedFiles);
   const pinFile = useEditorStore(s => s.pinFile);
   const unpinFile = useEditorStore(s => s.unpinFile);
@@ -442,12 +443,18 @@ export default function TitleBar() {
     ];
   }, [contextMenu, tabs, selectedIds, defaultFolders, pinnedFiles, handleClose, handleCloseSelected, handleCloseOthers, handleCloseLeft, handleCloseRight, handleSaveToDefaultFolder, handleTransferToOtherPane, pinFile, pinTab, reloadTabFromDisk, showNotification, unpinFile, isSplit, revealPathInSidebar, rename, unpinTab]);
   const handleTabDoubleClick = useCallback((tab: FileTab) => {
-    // 与点击的标签页保持同一文件类型：聊天标签页没有文件后缀，仍按 md 新建
-    const extension = isChatTab(tab) ? ".md" : getFileExtension(tab.name);
+    // 与点击的标签页保持同一文件类型：聊天标签页没有文件后缀，按默认文件后缀新建
+    const extension = isChatTab(tab) ? undefined : getFileExtension(tab.name);
     void createNewFile(extension);
   }, [createNewFile]);
 
   const newFileMenuItems = useMemo(() => [
+    {
+      label: `新建默认文件 (${defaultFileExtension})`,
+      icon: <FilePlus size={14} />,
+      onClick: () => void createNewFile(),
+    },
+    { separator: true, label: "", onClick: () => {} },
     {
       label: "新建 JSON 文件 (.json)",
       icon: <FileJson size={14} />,
@@ -463,7 +470,7 @@ export default function TitleBar() {
       icon: <FileText size={14} />,
       onClick: () => void createNewFile(".md"),
     },
-  ], [createNewFile]);
+  ], [createNewFile, defaultFileExtension]);
 
 
   return (

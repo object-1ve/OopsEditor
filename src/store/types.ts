@@ -89,6 +89,8 @@ export interface EditorState {
   sidebarSortOrder: "asc" | "desc";
   rootPathOrder: string[];
   defaultSavePath: string;
+  /** 新建默认文件时使用的扩展名（含前导点，如 .md） */
+  defaultFileExtension: string;
   recentFolders: string[];
   maxRecentFolders: number;
   recentFiles: string[];
@@ -224,6 +226,7 @@ export interface EditorState {
   /** 收藏 / 取消收藏消息 */
   setChatMessageFavorite: (id: number, favorited: boolean) => Promise<void>;
   setDefaultSavePath: (path: string) => void;
+  setDefaultFileExtension: (extension: string) => void;
   setRecentFolders: (folders: string[]) => void;
   loadRecentFolders: () => Promise<void>;
   setMaxRecentFolders: (value: number) => void;

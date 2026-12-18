@@ -83,6 +83,7 @@ export default function Sidebar() {
   const rebasePinnedFolderPaths = useEditorStore((s) => s.rebasePinnedFolderPaths);
   const replaceTabFileLocation = useEditorStore((s) => s.replaceTabFileLocation);
   const defaultFolders = useEditorStore((s) => s.defaultFolders);
+  const defaultFileExtension = useEditorStore((s) => s.defaultFileExtension);
   const addDefaultFolder = useEditorStore((s) => s.addDefaultFolder);
   const removeDefaultFolder = useEditorStore((s) => s.removeDefaultFolder);
   const updateDefaultFolder = useEditorStore((s) => s.updateDefaultFolder);
@@ -866,7 +867,7 @@ export default function Sidebar() {
       }
       const separator = baseDir.includes("\\") ? "\\" : "/";
       const isFolder = type === "folder";
-      const defaultName = isFolder ? "新建文件夹" : `${formatTimestampName()}.md`;
+      const defaultName = isFolder ? "新建文件夹" : `${formatTimestampName()}${defaultFileExtension}`;
       const newPath = `${baseDir}${separator}${defaultName}`;
       try {
         const resolvedPath = await resolveUniquePath(newPath);
@@ -886,7 +887,7 @@ export default function Sidebar() {
         showNotification(`创建失败: ${err}`, "error");
       }
     },
-    [sortedRootPaths, rootPaths.length, showNotification, openFile, hoveredPath],
+    [sortedRootPaths, rootPaths.length, showNotification, openFile, hoveredPath, defaultFileExtension],
   );
 
   const handleCollapseAllFolders = useCallback(() => {
@@ -1011,7 +1012,7 @@ export default function Sidebar() {
             const lastIdxNew = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
             const baseDir = is_dir ? path : path.substring(0, lastIdxNew);
             const separator = path.includes("\\") ? "\\" : "/";
-            const defaultName = isFolder ? "新建文件夹" : `${formatTimestampName()}.md`;
+            const defaultName = isFolder ? "新建文件夹" : `${formatTimestampName()}${defaultFileExtension}`;
             const newPath = `${baseDir}${separator}${defaultName}`;
             const resolvedPath = await resolveUniquePath(newPath);
             if (isFolder) {
@@ -1034,7 +1035,7 @@ export default function Sidebar() {
       }
       setContextMenu(null);
     },
-    [contextMenu, showNotification, addTerminal, pinFolder, unpinFolder, showModal, openFile, removePinnedFile, removePinnedFoldersUnder],
+    [contextMenu, showNotification, addTerminal, pinFolder, unpinFolder, showModal, openFile, removePinnedFile, removePinnedFoldersUnder, defaultFileExtension],
   );
 
   const handlePinnedFileAction = useCallback(
