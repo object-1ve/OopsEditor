@@ -9,7 +9,7 @@ import { clearScrollMemory } from "@/utils/scrollMemory";
 import { fetchAndSetFileMtime } from "@/store/fileMtime";
 import { invoke } from "@tauri-apps/api/core";
 import { base64ToHexView } from "@/utils/hexView";
-import { isPreviewOnlyLanguage, isChatTab } from "@/types";
+import { detectLanguage, isPreviewOnlyLanguage, isChatTab } from "@/types";
 import { CHAT_TAB_ID_PREFIX, chatTabId } from "@/components/chat/chatTab";
 import {
   cancelScheduledTabPersist,
@@ -45,6 +45,61 @@ function disposeTabResources(id: string) {
   cancelScheduledTabPersist(id);
   evictExcelDoc(id);
   evictNotebookDoc(id);
+}
+
+/**
+ * 文件改名/移动后重建标签：路径与 id 换新，并按新文件名重新识别语言与编辑器模式。
+ * - 扩展名变化：清掉旧的 Markdown 预览标志；纯预览类 ↔ 文本类切换时刷新预览或重新读盘
+ * - 纯预览类（图片/PDF/Word/SQLite/Excel/Notebook）路径变化后 revision+1，强制重新加载
+ */
+function relocateTabFile(
+  tab: FileTab,
+  nextPath: string,
+  nextName?: string,
+  preserveDirty = false,
+): { tab: FileTab; nextId: string; needsContentLoad: boolean } {
+  const resolvedName = nextName ?? nextPath.split(/[/\\]/).pop() ?? tab.name;
+  const nextId = tab.viewMode === "base64" ? `${nextPath}#base64` : nextPath;
+  let nextLanguage = tab.language;
+  let nextRevision = tab.revision;
+  let needsContentLoad = false;
+
+  // base64 视图固定用 plaintext 呈现十六进制内容，不随扩展名切换语言
+  if (!isChatTab(tab) && tab.viewMode !== "base64") {
+    const detection = detectLanguage(resolvedName);
+    if (detection.language !== "unsupported") {
+      nextLanguage = detection.language;
+    }
+  }
+
+  const languageChanged = nextLanguage !== tab.language;
+  if (languageChanged) {
+    if (isPreviewOnlyLanguage(nextLanguage)) {
+      nextRevision = (tab.revision ?? 0) + 1;
+    } else if (isPreviewOnlyLanguage(tab.language)) {
+      // 预览类标签没有把文本内容读进内存，切成文本类后必须从新路径补读
+      needsContentLoad = true;
+    }
+  } else if (isPreviewOnlyLanguage(nextLanguage)) {
+    nextRevision = (tab.revision ?? 0) + 1;
+  }
+
+  return {
+    tab: {
+      ...tab,
+      ...(languageChanged
+        ? { isPreviewMode: false, isLivePreviewMode: false, isInstantRenderMode: false }
+        : {}),
+      id: nextId,
+      path: nextPath,
+      name: resolvedName,
+      language: nextLanguage,
+      revision: nextRevision,
+      isDirty: preserveDirty ? tab.isDirty : false,
+    },
+    nextId,
+    needsContentLoad,
+  };
 }
 
 export const createTabsSlice: StateCreator<
@@ -510,50 +565,43 @@ export const createTabsSlice: StateCreator<
     nextPath: string,
     nextName?: string,
     options?: { preserveDirty?: boolean },
-  ) =>
+  ) => {
+    let contentLoadId: string | null = null;
+    let relocatedId: string | null = null;
+
     set((state) => {
       const isPrimary = state.tabs.some((tab) => tab.id === id);
       const targetTab = isPrimary
         ? state.tabs.find((tab) => tab.id === id)
         : state.secondaryTabs.find((tab) => tab.id === id);
+      if (!targetTab) return state;
 
-      const nextTabs = state.tabs.map((tab) => {
+      const relocate = (tab: FileTab) => {
         if (tab.id !== id) return tab;
-        return {
-          ...tab,
-          id: tab.viewMode === "base64" ? `${nextPath}#base64` : nextPath,
-          path: nextPath,
-          name: nextName ?? nextPath.split(/[/\\]/).pop() ?? tab.name,
-          isDirty: options?.preserveDirty ? tab.isDirty : false,
-        };
-      });
+        const result = relocateTabFile(tab, nextPath, nextName, options?.preserveDirty);
+        relocatedId = result.nextId;
+        if (result.needsContentLoad) contentLoadId = result.nextId;
+        return result.tab;
+      };
 
-      const nextSecondaryTabs = state.secondaryTabs.map((tab) => {
-        if (tab.id !== id) return tab;
-        return {
-          ...tab,
-          id: tab.viewMode === "base64" ? `${nextPath}#base64` : nextPath,
-          path: nextPath,
-          name: nextName ?? nextPath.split(/[/\\]/).pop() ?? tab.name,
-          isDirty: options?.preserveDirty ? tab.isDirty : false,
-        };
-      });
+      const nextTabs = state.tabs.map(relocate);
+      const nextSecondaryTabs = state.secondaryTabs.map(relocate);
+      // 查找到的标签若带 #base64 后缀，活动标签 id 也要保留该后缀，否则会指向不存在的标签
+      const nextId = relocatedId ?? nextPath;
 
-      const nextPinnedFiles = targetTab
-        ? normalizePinnedFiles(
-            state.pinnedFiles.map((file) =>
-              normalizePath(file.path) === normalizePath(targetTab.path)
-                ? {
-                    name: nextName ?? nextPath.split(/[/\\]/).pop() ?? file.name,
-                    path: nextPath,
-                  }
-                : file,
-            ),
-          )
-        : state.pinnedFiles;
-      const nextActiveTabId = state.activeTabId === id ? nextPath : state.activeTabId;
+      const nextPinnedFiles = normalizePinnedFiles(
+        state.pinnedFiles.map((file) =>
+          normalizePath(file.path) === normalizePath(targetTab.path)
+            ? {
+                name: nextName ?? nextPath.split(/[/\\]/).pop() ?? file.name,
+                path: nextPath,
+              }
+            : file,
+        ),
+      );
+      const nextActiveTabId = state.activeTabId === id ? nextId : state.activeTabId;
       const nextSecondaryActiveTabId =
-        state.secondaryActiveTabId === id ? nextPath : state.secondaryActiveTabId;
+        state.secondaryActiveTabId === id ? nextId : state.secondaryActiveTabId;
       const nextOpenFiles = nextTabs.map((tab) => tab.path);
 
       clearScrollMemory(id);
@@ -570,7 +618,12 @@ export const createTabsSlice: StateCreator<
         openFiles: nextOpenFiles,
         pinnedFiles: nextPinnedFiles,
       };
-    }),
+    });
+
+    if (contentLoadId) {
+      void get().reloadTab(contentLoadId);
+    }
+  },
 
   togglePreviewMode: (id: string) =>
     set((state) => {
