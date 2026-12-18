@@ -13,10 +13,12 @@ import {
 } from "lucide-react";
 import { useEditorStore } from "@/store/editor";
 import {
+  DEFAULT_COMMON_FILE_EXTENSIONS,
   MAX_OPEN_TABS_LIMIT,
   MAX_RECENT_FILES_LIMIT,
   MIN_OPEN_TABS_LIMIT,
   MIN_RECENT_FILES_LIMIT,
+  normalizeFileExtension,
   sanitizeDefaultFileExtension,
 } from "@/utils/settings";
 import { FONT_FILE_FILTER } from "@/services/customFont";
@@ -108,10 +110,13 @@ export default function SettingsModal() {
     setDefaultSavePath,
     defaultFileExtension,
     setDefaultFileExtension,
+    commonFileExtensions,
+    setCommonFileExtensions,
     maxRecentFolders,
     setMaxRecentFolders,
     maxRecentFiles,
     setMaxRecentFiles,
+    showNotification,
     customFontPath,
     customFontApplyToUi,
     setCustomFont,
@@ -126,6 +131,8 @@ export default function SettingsModal() {
   const [proxyDraft, setProxyDraft] = useState(updateProxy);
   // 默认文件后缀输入草稿（不含前导点）：失焦/回车才规范化并落库
   const [extensionDraft, setExtensionDraft] = useState(defaultFileExtension.replace(/^\./, ""));
+  // 常用创建的文件类型：新类型输入草稿
+  const [newTypeDraft, setNewTypeDraft] = useState("");
   /** 左侧分类：每次打开设置都回到第一项 */
   const [activeTab, setActiveTab] = useState<SettingsTabId>("editor");
 
@@ -147,6 +154,7 @@ export default function SettingsModal() {
     if (isSettingsOpen) {
       setProxyDraft(updateProxy);
       setExtensionDraft(defaultFileExtension.replace(/^\./, ""));
+      setNewTypeDraft("");
       setActiveTab("editor");
     }
     // 仅在打开设置时重置草稿，避免提交某一项时覆盖另一项未提交的输入
@@ -166,6 +174,33 @@ export default function SettingsModal() {
     }
     setExtensionDraft(normalized.slice(1));
   }, [defaultFileExtension, extensionDraft, setDefaultFileExtension]);
+
+  const handleAddCommonType = useCallback(() => {
+    const normalized = normalizeFileExtension(newTypeDraft);
+    if (!normalized) {
+      if (newTypeDraft.trim()) {
+        showNotification("文件类型格式无效，例如 md 或 .py", "error");
+      }
+      return;
+    }
+    if (commonFileExtensions.some((ext) => ext.toLowerCase() === normalized.toLowerCase())) {
+      showNotification(`文件类型 ${normalized} 已存在`, "info");
+      setNewTypeDraft("");
+      return;
+    }
+    setCommonFileExtensions([...commonFileExtensions, normalized]);
+    setNewTypeDraft("");
+  }, [commonFileExtensions, newTypeDraft, setCommonFileExtensions, showNotification]);
+
+  const handleRemoveCommonType = useCallback((extension: string) => {
+    setCommonFileExtensions(commonFileExtensions.filter((ext) => ext !== extension));
+  }, [commonFileExtensions, setCommonFileExtensions]);
+
+  const canResetCommonTypes =
+    commonFileExtensions.length !== DEFAULT_COMMON_FILE_EXTENSIONS.length ||
+    commonFileExtensions.some(
+      (ext, index) => ext.toLowerCase() !== DEFAULT_COMMON_FILE_EXTENSIONS[index],
+    );
 
   useEffect(() => {
     if (!isSettingsOpen) {
@@ -417,6 +452,77 @@ export default function SettingsModal() {
                     </div>
                   }
                 />
+                <SettingsCard
+                  title="常用创建的文件类型"
+                  description="顶部栏 + 按钮右键菜单中列出的类型，可添加或移除；左键点击 + 仍使用默认文件后缀。"
+                  action={
+                    canResetCommonTypes ? (
+                      <button
+                        type="button"
+                        onClick={() => setCommonFileExtensions([...DEFAULT_COMMON_FILE_EXTENSIONS])}
+                        className="shrink-0 rounded-md border border-border bg-surface px-3 py-1.5 text-xs text-text-secondary transition-colors hover:bg-surface/80 hover:text-accent"
+                      >
+                        恢复默认
+                      </button>
+                    ) : undefined
+                  }
+                >
+                  <div className="mt-3 space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {commonFileExtensions.map((extension) => (
+                        <span
+                          key={extension}
+                          className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 font-mono text-xs text-accent/80"
+                        >
+                          {extension}
+                          <button
+                            type="button"
+                            aria-label={`移除 ${extension}`}
+                            title={`移除 ${extension}`}
+                            onClick={() => handleRemoveCommonType(extension)}
+                            className="rounded p-0.5 text-text-muted transition-colors hover:bg-surface/80 hover:text-error"
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      ))}
+                      {commonFileExtensions.length === 0 && (
+                        <span className="text-xs italic text-text-muted/80">
+                          未配置，右键菜单将显示为空
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex w-40 items-center rounded-md border border-border bg-surface pl-2.5 transition-colors focus-within:border-accent">
+                        <span className="text-sm text-text-muted">.</span>
+                        <input
+                          aria-label="添加常用文件类型"
+                          value={newTypeDraft}
+                          onChange={(event) => setNewTypeDraft(event.currentTarget.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              handleAddCommonType();
+                            }
+                          }}
+                          placeholder="例如 py"
+                          spellCheck={false}
+                          maxLength={20}
+                          className="w-full bg-transparent px-1 py-1.5 text-sm text-text outline-none"
+                          title="输入要添加的文件后缀（不含前导点）"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddCommonType}
+                        disabled={!newTypeDraft.trim()}
+                        className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs text-text-secondary transition-colors hover:bg-surface/80 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        添加
+                      </button>
+                    </div>
+                  </div>
+                </SettingsCard>
                 <SettingsCard
                   title="最近文件夹保存条数"
                   description="记录最近打开的文件夹数量，超过上限后自动清理最旧的记录。"

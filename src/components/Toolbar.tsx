@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CopyX, FileJson, FileText, Locate, Pencil, Pin, PinOff, Plus, RefreshCw, Save, X } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CopyX, FileJson, FilePlus, FileText, Locate, Pencil, Pin, PinOff, Plus, RefreshCw, Save, X } from "lucide-react";
 import { useEditorStore, type EditorPane } from "@/store/editor";
 import { invoke } from "@tauri-apps/api/core";
 import { useState, useCallback, useMemo } from "react";
@@ -14,6 +14,7 @@ import { MessagesSquare } from "lucide-react";
 import { isChatTab, type FileTab } from "@/types";
 import { saveTab } from "@/services/editorSave";
 import { getFileExtension } from "@/utils/path";
+import { getCommonFileTypeLabel } from "@/utils/settings";
 
 const buildChildPath = (basePath: string, fileName: string) => {
   if (/[\\/]$/.test(basePath)) {
@@ -50,6 +51,7 @@ const tabs = useEditorStore(s => s.tabs);
   const showNotification = useEditorStore(s => s.showNotification);
   const defaultFolders = useEditorStore(s => s.defaultFolders);
   const defaultFileExtension = useEditorStore(s => s.defaultFileExtension);
+  const commonFileExtensions = useEditorStore(s => s.commonFileExtensions);
   const pinnedFiles = useEditorStore(s => s.pinnedFiles);
   const pinFile = useEditorStore(s => s.pinFile);
   const unpinFile = useEditorStore(s => s.unpinFile);
@@ -418,23 +420,35 @@ const tabs = useEditorStore(s => s.tabs);
     void createNewFile(extension);
   }, [createNewFile]);
 
-  const newFileMenuItems = useMemo(() => [
-    {
-      label: "新建 JSON 文件 (.json)",
-      icon: <FileJson size={14} />,
-      onClick: () => void createNewFile(".json"),
-    },
-    {
-      label: "新建 Notebook 文件 (.ipynb)",
-      icon: <BookOpen size={14} />,
-      onClick: () => void createNewFile(".ipynb"),
-    },
-    {
-      label: "新建 Markdown 文件 (.md)",
-      icon: <FileText size={14} />,
-      onClick: () => void createNewFile(".md"),
-    },
-  ], [createNewFile]);
+  const newFileMenuItems = useMemo(() => {
+    if (commonFileExtensions.length === 0) {
+      return [
+        {
+          label: "暂无常用类型（请在设置中添加）",
+          icon: <FilePlus size={14} />,
+          onClick: () => {},
+        },
+      ];
+    }
+    return commonFileExtensions.map((extension) => {
+      const lower = extension.toLowerCase();
+      const icon =
+        lower === ".json" ? (
+          <FileJson size={14} />
+        ) : lower === ".ipynb" ? (
+          <BookOpen size={14} />
+        ) : lower === ".md" ? (
+          <FileText size={14} />
+        ) : (
+          <FilePlus size={14} />
+        );
+      return {
+        label: `新建 ${getCommonFileTypeLabel(extension)} (${extension})`,
+        icon,
+        onClick: () => void createNewFile(extension),
+      };
+    });
+  }, [commonFileExtensions, createNewFile]);
 
   return (
     <div

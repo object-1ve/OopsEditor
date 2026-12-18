@@ -135,6 +135,7 @@ const useEditorStore = create<EditorState>()((...a) => {
         sidebarSortOrder: settings.sidebarSortOrder,
         defaultSavePath: settings.defaultSavePath,
         defaultFileExtension: settings.defaultFileExtension,
+        commonFileExtensions: settings.commonFileExtensions,
         captureProtection: settings.captureProtection,
         chatSessions,
         chatIsLoading: false,

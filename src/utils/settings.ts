@@ -10,6 +10,7 @@ export const DEFAULT_MAX_RECENT_FILES = 20;
 export const MIN_RECENT_FILES_LIMIT = 1;
 export const MAX_RECENT_FILES_LIMIT = 100;
 export const DEFAULT_FILE_EXTENSION = '.md';
+export const DEFAULT_COMMON_FILE_EXTENSIONS = ['.json', '.ipynb', '.md'] as const;
 
 export function sanitizeMaxOpenTabs(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -32,14 +33,70 @@ export function sanitizeMaxRecentFiles(value: unknown): number {
   );
 }
 
-/** 规范化默认文件后缀：统一为 ".ext" 形式，空值或含非法字符时回退到 .md */
-export function sanitizeDefaultFileExtension(value: unknown): string {
-  if (typeof value !== 'string') return DEFAULT_FILE_EXTENSION;
+/** 规范化单个文件后缀：统一为 ".ext" 形式，空值或含非法字符时返回 null */
+export function normalizeFileExtension(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
   const extension = value.trim().replace(/^\.+/, '').replace(/\.+$/, '');
   if (!extension || /[\\/:*?"<>|\s]/.test(extension)) {
-    return DEFAULT_FILE_EXTENSION;
+    return null;
   }
   return `.${extension}`;
+}
+
+/** 规范化默认文件后缀：非法或空值回退到 .md */
+export function sanitizeDefaultFileExtension(value: unknown): string {
+  return normalizeFileExtension(value) ?? DEFAULT_FILE_EXTENSION;
+}
+
+/** 清洗常用创建的文件类型：规范化、去重（忽略大小写）；非数组回退到内置列表 */
+export function sanitizeCommonFileExtensions(value: unknown): string[] {
+  if (!Array.isArray(value)) return [...DEFAULT_COMMON_FILE_EXTENSIONS];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of value) {
+    const extension = normalizeFileExtension(item);
+    if (!extension) continue;
+    const key = extension.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(extension);
+  }
+  return result;
+}
+
+/** 顶部栏右键新建菜单里显示的类型名称 */
+export function getCommonFileTypeLabel(extension: string): string {
+  switch (extension.toLowerCase()) {
+    case '.json':
+      return 'JSON 文件';
+    case '.ipynb':
+      return 'Notebook 文件';
+    case '.md':
+      return 'Markdown 文件';
+    case '.txt':
+      return '文本文件';
+    case '.py':
+      return 'Python 文件';
+    case '.ts':
+      return 'TypeScript 文件';
+    case '.tsx':
+      return 'TSX 文件';
+    case '.js':
+      return 'JavaScript 文件';
+    case '.jsx':
+      return 'JSX 文件';
+    case '.yml':
+    case '.yaml':
+      return 'YAML 文件';
+    case '.html':
+      return 'HTML 文件';
+    case '.css':
+      return 'CSS 文件';
+    case '.sql':
+      return 'SQL 文件';
+    default:
+      return `${extension.replace(/^\./, '').toUpperCase()} 文件`;
+  }
 }
 
 /** 清洗最近文件列表：保留字符串、去重、按上限截断 */
@@ -86,6 +143,8 @@ export interface AppSettings {
   defaultSavePath: string;
   /** 新建默认文件时使用的扩展名（含前导点，如 .md） */
   defaultFileExtension: string;
+  /** 顶部栏 + 右键菜单中常用创建的文件类型（含前导点） */
+  commonFileExtensions: string[];
   maxRecentFolders: number;
   recentFiles: string[];
   maxRecentFiles: number;
@@ -145,6 +204,7 @@ export const defaultSettings: AppSettings = {
   sidebarSortOrder: 'desc',
   defaultSavePath: '',
   defaultFileExtension: DEFAULT_FILE_EXTENSION,
+  commonFileExtensions: [...DEFAULT_COMMON_FILE_EXTENSIONS],
   maxRecentFolders: 20,
   recentFiles: [],
   maxRecentFiles: DEFAULT_MAX_RECENT_FILES,
@@ -231,6 +291,9 @@ export async function loadSettings(): Promise<AppSettings> {
 
     const savedDefaultFileExtension = get<string>('defaultFileExtension');
     settings.defaultFileExtension = sanitizeDefaultFileExtension(savedDefaultFileExtension);
+
+    const savedCommonFileExtensions = get<string[]>('commonFileExtensions');
+    settings.commonFileExtensions = sanitizeCommonFileExtensions(savedCommonFileExtensions);
 
     const savedMaxRecentFolders = get<number>('maxRecentFolders');
     if (typeof savedMaxRecentFolders === 'number' && Number.isFinite(savedMaxRecentFolders)) {
