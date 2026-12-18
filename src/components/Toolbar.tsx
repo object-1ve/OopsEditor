@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CopyX, FileJson, FilePlus, FileText, Locate, Pencil, Pin, PinOff, RefreshCw, Save, X } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CopyX, FileJson, FileText, Locate, Pencil, Pin, PinOff, Plus, RefreshCw, Save, X } from "lucide-react";
 import { useEditorStore, type EditorPane } from "@/store/editor";
 import { invoke } from "@tauri-apps/api/core";
 import { useState, useCallback, useMemo } from "react";
@@ -151,22 +151,15 @@ const tabs = useEditorStore(s => s.tabs);
   }, [selectedIds, handleCloseSelected, handleCloseSingle]);
 
   const [contextMenu, setContextMenu] = useState<{ x: number, y: number, tabId: string } | null>(null);
-  const [blankContextMenu, setBlankContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [newFileMenu, setNewFileMenu] = useState<{ x: number; y: number } | null>(null);
 
   const handleContextMenu = (e: React.MouseEvent, tabId: string) => {
     e.preventDefault();
     e.stopPropagation();
     syncSelectionForContextMenu(tabId);
-    setBlankContextMenu(null);
+    setNewFileMenu(null);
     setContextMenu({ x: e.clientX, y: e.clientY, tabId });
   };
-
-  const handleBlankContextMenu = useCallback((e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest("[data-tab-id]")) return;
-    e.preventDefault();
-    setContextMenu(null);
-    setBlankContextMenu({ x: e.clientX, y: e.clientY });
-  }, []);
 
   const handleCloseOthers = useCallback(() => {
     if (!contextMenu) return;
@@ -427,12 +420,6 @@ const tabs = useEditorStore(s => s.tabs);
 
   const newFileMenuItems = useMemo(() => [
     {
-      label: `新建默认文件 (${defaultFileExtension})`,
-      icon: <FilePlus size={14} />,
-      onClick: () => void createNewFile(),
-    },
-    { separator: true, label: "", onClick: () => {} },
-    {
       label: "新建 JSON 文件 (.json)",
       icon: <FileJson size={14} />,
       onClick: () => void createNewFile(".json"),
@@ -447,7 +434,7 @@ const tabs = useEditorStore(s => s.tabs);
       icon: <FileText size={14} />,
       onClick: () => void createNewFile(".md"),
     },
-  ], [createNewFile, defaultFileExtension]);
+  ], [createNewFile]);
 
   return (
     <div
@@ -463,7 +450,7 @@ const tabs = useEditorStore(s => s.tabs);
         data-tauri-drag-region
         data-tab-strip
         onClickCapture={drag.onClickCapture}
-        onContextMenu={handleBlankContextMenu}
+        onContextMenu={(e) => e.preventDefault()}
         className="flex items-center flex-1 overflow-x-auto h-full relative"
       >
         <div className="flex items-center min-w-0 h-full">
@@ -558,6 +545,22 @@ const tabs = useEditorStore(s => s.tabs);
             </div>
             );
           })}
+          <button
+            type="button"
+            aria-label={`新建默认文件 (${defaultFileExtension})`}
+            title={`新建默认文件 (${defaultFileExtension})；右键选择文件类型`}
+            onClick={() => void createNewFile()}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu(null);
+              setNewFileMenu({ x: e.clientX, y: e.clientY });
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="flex h-full w-8 shrink-0 items-center justify-center text-text-muted transition-colors hover:bg-surface/50 hover:text-text"
+          >
+            <Plus size={14} />
+          </button>
         </div>
       </div>
 
@@ -571,12 +574,12 @@ const tabs = useEditorStore(s => s.tabs);
         />
       )}
 
-      {blankContextMenu && (
+      {newFileMenu && (
         <ContextMenu
-          x={blankContextMenu.x}
-          y={blankContextMenu.y}
+          x={newFileMenu.x}
+          y={newFileMenu.y}
           items={newFileMenuItems}
-          onClose={() => setBlankContextMenu(null)}
+          onClose={() => setNewFileMenu(null)}
         />
       )}
     </div>
