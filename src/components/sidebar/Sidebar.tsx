@@ -84,6 +84,7 @@ export default function Sidebar() {
   const replaceTabFileLocation = useEditorStore((s) => s.replaceTabFileLocation);
   const defaultFolders = useEditorStore((s) => s.defaultFolders);
   const defaultFileExtension = useEditorStore((s) => s.defaultFileExtension);
+  const deleteEmptyFilesToTrash = useEditorStore((s) => s.deleteEmptyFilesToTrash);
   const addDefaultFolder = useEditorStore((s) => s.addDefaultFolder);
   const removeDefaultFolder = useEditorStore((s) => s.removeDefaultFolder);
   const updateDefaultFolder = useEditorStore((s) => s.updateDefaultFolder);
@@ -949,7 +950,11 @@ export default function Sidebar() {
           case "clear-empty": {
             if (!is_dir) break;
             try {
-              const preview = await invoke<{ count: number; files: string[] }>("delete_empty_files", { path, dryRun: true });
+              const preview = await invoke<{ count: number; files: string[] }>("delete_empty_files", {
+                path,
+                dryRun: true,
+                moveToTrash: deleteEmptyFilesToTrash,
+              });
               if (preview.count === 0) {
                 showNotification(`"${name}" 当前目录中没有空文件`, "info");
                 break;
@@ -958,13 +963,24 @@ export default function Sidebar() {
               const more = preview.count > 8 ? `等共 ${preview.count} 个` : "";
               showModal({
                 title: "清空空文件",
-                message: `在 "${name}" 当前目录中发现 ${preview.count} 个空文件(${shown}${more})，仅处理当前文件夹、不包含子文件夹。确定要永久删除吗？此操作无法撤销。`,
-                kind: "danger",
+                message: deleteEmptyFilesToTrash
+                  ? `在 "${name}" 当前目录中发现 ${preview.count} 个空文件(${shown}${more})，仅处理当前文件夹、不包含子文件夹。确定要将它们移到系统回收站吗？可从回收站恢复。`
+                  : `在 "${name}" 当前目录中发现 ${preview.count} 个空文件(${shown}${more})，仅处理当前文件夹、不包含子文件夹。确定要永久删除吗？此操作无法撤销。`,
+                kind: deleteEmptyFilesToTrash ? "warning" : "danger",
                 onConfirm: async () => {
                   try {
-                    const result = await invoke<{ count: number; files: string[] }>("delete_empty_files", { path, dryRun: false });
+                    const result = await invoke<{ count: number; files: string[] }>("delete_empty_files", {
+                      path,
+                      dryRun: false,
+                      moveToTrash: deleteEmptyFilesToTrash,
+                    });
                     window.dispatchEvent(new CustomEvent("file-refresh", { detail: { path } }));
-                    showNotification(`已删除 ${result.count} 个空文件`, "success");
+                    showNotification(
+                      deleteEmptyFilesToTrash
+                        ? `已将 ${result.count} 个空文件移到回收站`
+                        : `已删除 ${result.count} 个空文件`,
+                      "success",
+                    );
                   } catch (err) {
                     showNotification(`清空失败: ${err}`, "error");
                   }
@@ -1035,7 +1051,7 @@ export default function Sidebar() {
       }
       setContextMenu(null);
     },
-    [contextMenu, showNotification, addTerminal, pinFolder, unpinFolder, showModal, openFile, removePinnedFile, removePinnedFoldersUnder, defaultFileExtension],
+    [contextMenu, showNotification, addTerminal, pinFolder, unpinFolder, showModal, openFile, removePinnedFile, removePinnedFoldersUnder, defaultFileExtension, deleteEmptyFilesToTrash],
   );
 
   const handlePinnedFileAction = useCallback(

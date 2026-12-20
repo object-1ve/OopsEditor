@@ -64,6 +64,8 @@ export interface EditorState {
   terminalHeight: number;
   editorWordWrap: boolean;
   autoSaveOnEdit: boolean;
+  /** 清空空文件时移到系统回收站（false 为直接永久删除） */
+  deleteEmptyFilesToTrash: boolean;
   maxOpenTabs: number;
   isSettingsOpen: boolean;
   isSearchOpen: boolean;
@@ -172,6 +174,7 @@ export interface EditorState {
   setTerminalHeight: (height: number) => void;
   setEditorWordWrap: (enabled: boolean) => void;
   setAutoSaveOnEdit: (enabled: boolean) => void;
+  setDeleteEmptyFilesToTrash: (enabled: boolean) => void;
   setMaxOpenTabs: (value: number) => void;
   setCaptureProtection: (enabled: boolean) => void;
   openSettings: () => void;

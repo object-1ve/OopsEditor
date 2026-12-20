@@ -102,6 +102,8 @@ export default function SettingsModal() {
     setEditorWordWrap,
     autoSaveOnEdit,
     setAutoSaveOnEdit,
+    deleteEmptyFilesToTrash,
+    setDeleteEmptyFilesToTrash,
     captureProtection,
     setCaptureProtection,
     maxOpenTabs,
@@ -390,6 +392,18 @@ export default function SettingsModal() {
                       }}
                       className="w-20 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text outline-none transition-colors focus:border-accent"
                       title={`设置最大标签页数量（${MIN_OPEN_TABS_LIMIT}-${MAX_OPEN_TABS_LIMIT}）`}
+                    />
+                  }
+                />
+                <SettingsCard
+                  title="清空空文件移到回收站"
+                  description="开启后，右键“清空空文件”会将空文件移到系统回收站，可从回收站恢复；关闭则直接永久删除，无法撤销。"
+                  action={
+                    <ToggleSwitch
+                      checked={deleteEmptyFilesToTrash}
+                      onChange={() => setDeleteEmptyFilesToTrash(!deleteEmptyFilesToTrash)}
+                      titleOn="改为直接永久删除"
+                      titleOff="改为移到回收站"
                     />
                   }
                 />

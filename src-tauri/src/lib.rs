@@ -575,7 +575,7 @@ fn delete_item(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn delete_empty_files(path: String, dry_run: bool) -> Result<EmptyFilesResult, String> {
+fn delete_empty_files(path: String, dry_run: bool, move_to_trash: bool) -> Result<EmptyFilesResult, String> {
     let root = std::path::Path::new(&path);
     if !root.is_dir() {
         return Err(format!("不是目录: {}", path));
@@ -584,8 +584,13 @@ fn delete_empty_files(path: String, dry_run: bool) -> Result<EmptyFilesResult, S
     collect_empty_files(root, &mut files);
     files.sort();
     if !dry_run {
-        for f in &files {
-            fs::remove_file(f).map_err(|e| format!("删除文件失败 {}: {}", f, e))?;
+        if move_to_trash {
+            trash::delete_all(files.iter().map(String::as_str))
+                .map_err(|e| format!("移到回收站失败: {}", e))?;
+        } else {
+            for f in &files {
+                fs::remove_file(f).map_err(|e| format!("删除文件失败 {}: {}", f, e))?;
+            }
         }
     }
     Ok(EmptyFilesResult { count: files.len(), files })
@@ -1102,7 +1107,7 @@ mod empty_files_tests {
     #[test]
     fn dry_run_lists_only_current_dir_without_deleting() {
         let root = fixture();
-        let result = delete_empty_files(root.to_string_lossy().to_string(), true).unwrap();
+        let result = delete_empty_files(root.to_string_lossy().to_string(), true, true).unwrap();
         assert_eq!(result.count, 1, "files: {:?}", result.files);
         assert!(result.files[0].ends_with("/empty1.txt"), "files: {:?}", result.files);
         assert!(root.join("empty1.txt").exists());
@@ -1112,9 +1117,9 @@ mod empty_files_tests {
     }
 
     #[test]
-    fn real_run_deletes_only_root_empty_files_without_recursing() {
+    fn permanent_run_deletes_only_root_empty_files_without_recursing() {
         let root = fixture();
-        let result = delete_empty_files(root.to_string_lossy().to_string(), false).unwrap();
+        let result = delete_empty_files(root.to_string_lossy().to_string(), false, false).unwrap();
         assert_eq!(result.count, 1, "files: {:?}", result.files);
         assert!(!root.join("empty1.txt").exists());
         assert!(root.join("full.txt").exists());
@@ -1124,8 +1129,40 @@ mod empty_files_tests {
     }
 
     #[test]
+    fn trash_run_moves_only_root_empty_files_to_recycle_bin() {
+        let root = fixture();
+        let deleted_path = root.join("empty1.txt");
+        let result = delete_empty_files(root.to_string_lossy().to_string(), false, true).unwrap();
+        assert_eq!(result.count, 1, "files: {:?}", result.files);
+        assert!(!deleted_path.exists());
+        assert!(root.join("full.txt").exists());
+        assert!(root.join("sub").join("empty2.txt").exists());
+        assert!(root.join("sub").join("full.txt").exists());
+
+        #[cfg(any(
+            target_os = "windows",
+            all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))
+        ))]
+        {
+            let trashed: Vec<_> = trash::os_limited::list()
+                .unwrap()
+                .into_iter()
+                .filter(|item| item.original_path() == deleted_path)
+                .collect();
+            let trashed_count = trashed.len();
+            if !trashed.is_empty() {
+                // 只清理本测试放入回收站的文件，不动用户回收站里的其他内容
+                trash::os_limited::purge_all(trashed).unwrap();
+            }
+            assert_eq!(trashed_count, 1, "empty1.txt 应位于系统回收站中");
+        }
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn rejects_non_directory() {
-        assert!(delete_empty_files("Z:/no-such-dir-xyz".to_string(), true).is_err());
+        assert!(delete_empty_files("Z:/no-such-dir-xyz".to_string(), true, false).is_err());
     }
 }
 

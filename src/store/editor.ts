@@ -121,6 +121,7 @@ const useEditorStore = create<EditorState>()((...a) => {
         terminalHeight: settings.terminalHeight || 300,
         editorWordWrap: settings.editorWordWrap,
         autoSaveOnEdit: settings.autoSaveOnEdit,
+        deleteEmptyFilesToTrash: settings.deleteEmptyFilesToTrash,
         maxOpenTabs: settings.maxOpenTabs,
         defaultFolders,
         pinnedFiles: normalizePinnedFiles(settings.pinnedFiles || []),

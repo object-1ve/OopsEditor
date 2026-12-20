@@ -123,6 +123,8 @@ export interface AppSettings {
   terminalHeight: number;
   editorWordWrap: boolean;
   autoSaveOnEdit: boolean;
+  /** 清空空文件时移到系统回收站（false 为直接永久删除） */
+  deleteEmptyFilesToTrash: boolean;
   windowSize?: { width: number; height: number };
   windowPosition?: { x: number; y: number };
   tabs: FileTab[];
@@ -189,6 +191,7 @@ export const defaultSettings: AppSettings = {
   terminalHeight: 300,
   editorWordWrap: false,
   autoSaveOnEdit: false,
+  deleteEmptyFilesToTrash: true,
   tabs: [],
   activeTabId: null,
   pinnedTabPaths: [],
@@ -263,6 +266,11 @@ export async function loadSettings(): Promise<AppSettings> {
 
     const savedAutoSaveOnEdit = get<boolean>('autoSaveOnEdit');
     if (typeof savedAutoSaveOnEdit === 'boolean') settings.autoSaveOnEdit = savedAutoSaveOnEdit;
+
+    const savedDeleteEmptyFilesToTrash = get<boolean>('deleteEmptyFilesToTrash');
+    if (typeof savedDeleteEmptyFilesToTrash === 'boolean') {
+      settings.deleteEmptyFilesToTrash = savedDeleteEmptyFilesToTrash;
+    }
 
     const savedWindowSize = get<{ width: number; height: number }>('windowSize');
     if (savedWindowSize !== null) settings.windowSize = savedWindowSize;

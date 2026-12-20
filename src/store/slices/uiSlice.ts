@@ -38,6 +38,7 @@ export const createUiSlice: StateCreator<
     | "rightSidebarWidth"
     | "editorWordWrap"
     | "autoSaveOnEdit"
+    | "deleteEmptyFilesToTrash"
     | "captureProtection"
     | "setCaptureProtection"
     | "maxOpenTabs"
@@ -69,6 +70,7 @@ export const createUiSlice: StateCreator<
     | "setRightSidebarWidth"
     | "setEditorWordWrap"
     | "setAutoSaveOnEdit"
+    | "setDeleteEmptyFilesToTrash"
     | "setMaxOpenTabs"
     | "setDefaultSavePath"
     | "setDefaultFileExtension"
@@ -96,6 +98,7 @@ export const createUiSlice: StateCreator<
   rightSidebarWidth: 40,
   editorWordWrap: false,
   autoSaveOnEdit: false,
+  deleteEmptyFilesToTrash: true,
   maxOpenTabs: DEFAULT_MAX_OPEN_TABS,
   defaultSavePath: '',
   defaultFileExtension: DEFAULT_FILE_EXTENSION,
@@ -148,6 +151,11 @@ export const createUiSlice: StateCreator<
     if (!enabled) {
       clearAutoSaveTimers(getAllAutoSaveKeys());
     }
+  },
+
+  setDeleteEmptyFilesToTrash: (enabled: boolean) => {
+    set({ deleteEmptyFilesToTrash: enabled });
+    void saveSetting("deleteEmptyFilesToTrash", enabled);
   },
 
   setCaptureProtection: (enabled: boolean) => {
