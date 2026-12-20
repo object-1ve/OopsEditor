@@ -552,14 +552,13 @@ fn collect_empty_files(dir: &std::path::Path, out: &mut Vec<String>) {
     for entry in entries {
         let Ok(entry) = entry else { continue };
         let path = entry.path();
-        // 跳过符号链接:避免跳出根目录或循环递归;删软链本身语义也与"清空空文件"不符
+        // 跳过符号链接:避免跳出当前目录;删软链本身语义也与"清理空文件"不符
         let Ok(meta) = fs::symlink_metadata(&path) else { continue };
-        if meta.file_type().is_symlink() {
+        if meta.file_type().is_symlink() || meta.is_dir() {
             continue;
         }
-        if meta.is_dir() {
-            collect_empty_files(&path, out);
-        } else if meta.is_file() && meta.len() == 0 {
+        // 只扫描当前文件夹的直接子文件，不递归子文件夹
+        if meta.is_file() && meta.len() == 0 {
             out.push(path.to_string_lossy().replace('\\', "/"));
         }
     }
@@ -1094,28 +1093,32 @@ mod empty_files_tests {
         ));
         fs::create_dir_all(root.join("sub")).unwrap();
         fs::write(root.join("empty1.txt"), b"").unwrap();
+        fs::write(root.join("full.txt"), b"data").unwrap();
         fs::write(root.join("sub").join("empty2.txt"), b"").unwrap();
         fs::write(root.join("sub").join("full.txt"), b"data").unwrap();
         root
     }
 
     #[test]
-    fn dry_run_lists_without_deleting() {
+    fn dry_run_lists_only_current_dir_without_deleting() {
         let root = fixture();
         let result = delete_empty_files(root.to_string_lossy().to_string(), true).unwrap();
-        assert_eq!(result.count, 2, "files: {:?}", result.files);
+        assert_eq!(result.count, 1, "files: {:?}", result.files);
+        assert!(result.files[0].ends_with("/empty1.txt"), "files: {:?}", result.files);
         assert!(root.join("empty1.txt").exists());
+        assert!(root.join("full.txt").exists());
         assert!(root.join("sub").join("empty2.txt").exists());
         fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
-    fn real_run_deletes_only_empty() {
+    fn real_run_deletes_only_root_empty_files_without_recursing() {
         let root = fixture();
         let result = delete_empty_files(root.to_string_lossy().to_string(), false).unwrap();
-        assert_eq!(result.count, 2, "files: {:?}", result.files);
+        assert_eq!(result.count, 1, "files: {:?}", result.files);
         assert!(!root.join("empty1.txt").exists());
-        assert!(!root.join("sub").join("empty2.txt").exists());
+        assert!(root.join("full.txt").exists());
+        assert!(root.join("sub").join("empty2.txt").exists());
         assert!(root.join("sub").join("full.txt").exists());
         fs::remove_dir_all(&root).unwrap();
     }

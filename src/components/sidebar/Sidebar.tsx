@@ -951,14 +951,14 @@ export default function Sidebar() {
             try {
               const preview = await invoke<{ count: number; files: string[] }>("delete_empty_files", { path, dryRun: true });
               if (preview.count === 0) {
-                showNotification(`"${name}" 下没有空文件`, "info");
+                showNotification(`"${name}" 当前目录中没有空文件`, "info");
                 break;
               }
               const shown = preview.files.slice(0, 8).map((f) => f.split(/[/\\]/).pop() || f).join("、");
               const more = preview.count > 8 ? `等共 ${preview.count} 个` : "";
               showModal({
                 title: "清空空文件",
-                message: `在 "${name}" 下发现 ${preview.count} 个空文件(${shown}${more})，确定要永久删除吗？此操作无法撤销。`,
+                message: `在 "${name}" 当前目录中发现 ${preview.count} 个空文件(${shown}${more})，仅处理当前文件夹、不包含子文件夹。确定要永久删除吗？此操作无法撤销。`,
                 kind: "danger",
                 onConfirm: async () => {
                   try {
