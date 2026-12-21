@@ -1128,10 +1128,66 @@ mod empty_files_tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(any(
+        target_os = "windows",
+        all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))
+    ))]
+    fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
+        #[cfg(windows)]
+        {
+            // Windows 路径大小写不敏感，斜杠方向可能因来源不同而不一致
+            a.to_string_lossy().replace('/', "\\").eq_ignore_ascii_case(&b.to_string_lossy().replace('/', "\\"))
+        }
+        #[cfg(not(windows))]
+        {
+            a == b
+        }
+    }
+
+    /// 探测当前目录所在卷能否真正把文件放进系统回收站。
+    /// ReFS 等卷不支持回收站，shell 会静默改为永久删除（仍返回成功）；
+    /// 此时测试只验证删除范围，在支持回收站的卷上再验证文件确实进入了回收站。
+    #[cfg(any(
+        target_os = "windows",
+        all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))
+    ))]
+    fn recycle_bin_available(dir: &std::path::Path) -> bool {
+        let probe = dir.join(format!(
+            "oops-empty-trash-probe-{}.txt",
+            FIXTURE_SEQ.fetch_add(1, Ordering::SeqCst)
+        ));
+        fs::write(&probe, b"").unwrap();
+        let trashed: Vec<_> = if trash::delete(&probe).is_ok() {
+            trash::os_limited::list()
+                .map(|items| {
+                    items
+                        .into_iter()
+                        .filter(|item| same_path(&item.original_path(), &probe))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let available = !trashed.is_empty();
+        if available {
+            trash::os_limited::purge_all(trashed).unwrap();
+        }
+        // 未进入回收站时探针已被系统永久删除，remove_file 失败可忽略
+        let _ = fs::remove_file(&probe);
+        available
+    }
+
     #[test]
     fn trash_run_moves_only_root_empty_files_to_recycle_bin() {
         let root = fixture();
         let deleted_path = root.join("empty1.txt");
+        #[cfg(any(
+            target_os = "windows",
+            all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))
+        ))]
+        let recycle_available = recycle_bin_available(&root);
+
         let result = delete_empty_files(root.to_string_lossy().to_string(), false, true).unwrap();
         assert_eq!(result.count, 1, "files: {:?}", result.files);
         assert!(!deleted_path.exists());
@@ -1143,11 +1199,11 @@ mod empty_files_tests {
             target_os = "windows",
             all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))
         ))]
-        {
+        if recycle_available {
             let trashed: Vec<_> = trash::os_limited::list()
                 .unwrap()
                 .into_iter()
-                .filter(|item| item.original_path() == deleted_path)
+                .filter(|item| same_path(&item.original_path(), &deleted_path))
                 .collect();
             let trashed_count = trashed.len();
             if !trashed.is_empty() {
