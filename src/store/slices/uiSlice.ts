@@ -116,7 +116,7 @@ export const createUiSlice: StateCreator<
   notification: null,
   markdownOutlineTarget: null,
   imagePreview: null,
-  captureProtection: true,
+  captureProtection: false,
 
   toggleLeftSidebar: () => {
     const newValue = !get().isLeftSidebarCollapsed;

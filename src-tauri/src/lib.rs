@@ -28,13 +28,13 @@ fn take_pending_files(state: tauri::State<PendingFiles>) -> Vec<String> {
 fn is_capture_protection_enabled() -> bool {
     let config: serde_json::Value = match serde_json::from_str(include_str!("../runtime-config.json")) {
         Ok(v) => v,
-        Err(_) => return true,
+        Err(_) => return false,
     };
 
     config
         .get("captureProtection")
         .and_then(|value| value.as_bool())
-        .unwrap_or(true)
+        .unwrap_or(false)
 }
 
 /// 应用防截屏/防录屏设置（Windows: SetWindowDisplayAffinity）。

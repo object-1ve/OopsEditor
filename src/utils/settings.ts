@@ -201,7 +201,7 @@ export const defaultSettings: AppSettings = {
   expandedFolders: [],
   pinnedFolders: [],
   rightSidebarIconOrder: [...DEFAULT_RIGHT_SIDEBAR_ICON_ORDER],
-  captureProtection: true,
+  captureProtection: false,
   maxOpenTabs: DEFAULT_MAX_OPEN_TABS,
   sidebarSortField: 'modified',
   sidebarSortOrder: 'desc',
