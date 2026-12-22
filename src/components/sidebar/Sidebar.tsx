@@ -140,6 +140,7 @@ export default function Sidebar() {
   const [recentMenu, setRecentMenu] = useState<{ x: number; y: number } | null>(null);
   const [recentFilesMenu, setRecentFilesMenu] = useState<{ x: number; y: number } | null>(null);
   const isResizing = useRef(false);
+  const resizeStartRef = useRef({ x: 0, width: 0 });
 
   const sortedRootPaths = useMemo(() => {
     const defaultPathsSet = new Set(defaultFolders.map((f) => normalizePath(f.path)));
@@ -187,18 +188,10 @@ export default function Sidebar() {
     [sortedRootPaths, setRootPathOrder],
   );
 
-  const startResizing = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    isResizing.current = true;
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", stopResizing);
-    document.body.style.cursor = "col-resize";
-  }, []);
-
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
       if (!isResizing.current) return;
-      const newWidth = e.clientX;
+      const newWidth = resizeStartRef.current.width + (e.clientX - resizeStartRef.current.x);
       if (newWidth > 120 && newWidth < 600) setLeftSidebarWidth(newWidth);
     },
     [setLeftSidebarWidth],
@@ -210,6 +203,15 @@ export default function Sidebar() {
     document.removeEventListener("mouseup", stopResizing);
     document.body.style.cursor = "default";
   }, [handleMouseMove]);
+
+  const startResizing = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isResizing.current = true;
+    resizeStartRef.current = { x: e.clientX, width: leftSidebarWidth };
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", stopResizing);
+    document.body.style.cursor = "col-resize";
+  }, [handleMouseMove, leftSidebarWidth, stopResizing]);
 
   const openFile = useCallback(
     async (filePath: string, fileSize?: number) => {
@@ -1344,18 +1346,11 @@ export default function Sidebar() {
   }, [clipboardItem]);
 
   return (
+    <>
     <div
       className="h-full bg-deepest flex flex-col overflow-hidden relative group/sidebar"
       style={{ width: `${leftSidebarWidth}px` }}
     >
-      {/* Right resize handle - provides the border + hit area */}
-      <div onMouseDown={startResizing} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize z-50 group/resize">
-        {/* Visible border line */}
-        <div className="absolute left-0 inset-y-0 w-px bg-transparent group-hover/resize:bg-accent/50 group-active/resize:bg-accent transition-colors" />
-        {/* Invisible wider hit area */}
-        <div className="absolute -left-1 -right-1 inset-y-0 hover:bg-accent/10 active:bg-accent/20 transition-colors rounded-sm" />
-      </div>
-
       {/* ── Header with action buttons ── */}
       <div className="h-10 items-center justify-between px-3 border-b border-border shrink-0 select-none flex">
         <div className="flex items-center gap-0.5 no-drag">
@@ -1541,5 +1536,15 @@ export default function Sidebar() {
       {pinnedFileContextMenu && <ContextMenu x={pinnedFileContextMenu.x} y={pinnedFileContextMenu.y} items={pinnedFileMenuItems} onClose={() => setPinnedFileContextMenu(null)} />}
       {sortContextMenu && <ContextMenu x={sortContextMenu.x} y={sortContextMenu.y} items={sortMenuItems} onClose={() => setSortContextMenu(null)} />}
     </div>
+
+    {/* Resize handle sits to the right of the sidebar so it never overlaps its content */}
+    <div
+      onMouseDown={startResizing}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调整左侧边栏宽度"
+      className="w-1.5 shrink-0 cursor-col-resize bg-transparent hover:bg-accent/30 active:bg-accent/50 transition-colors"
+    />
+    </>
   );
 }

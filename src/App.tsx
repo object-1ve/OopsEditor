@@ -832,8 +832,14 @@ function App() {
               </div>
             )}
           </div>
+        </div>
 
-          {!imagePreview && (
+        {/* Right Sidebar */}
+        {!isRightSidebarCollapsed && <RightSidebar />}
+      </div>
+
+      {/* Bottom Status Bar */}
+      {!imagePreview && (
           <div className="h-6 bg-deepest border-t border-border flex items-center px-1 text-xs text-text-muted gap-2 relative z-10">
             <button
               onClick={toggleLeftSidebar}
@@ -914,11 +920,6 @@ function App() {
             </button>
           </div>
           )}
-        </div>
-
-        {/* Right Sidebar */}
-        {!isRightSidebarCollapsed && <RightSidebar />}
-      </div>
 
       {/* Sidebar file drag indicator */}
       {isSidebarFileDragging && (
