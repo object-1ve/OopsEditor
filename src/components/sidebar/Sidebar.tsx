@@ -314,6 +314,8 @@ export default function Sidebar() {
   const handleRowClick = useCallback(
     (e: React.MouseEvent, entry: DirEntry) => {
       e.stopPropagation();
+      // 点击侧边栏后把焦点留在树容器上，便于继续用方向键/空格操作
+      scrollContainerRef.current?.focus({ preventScroll: true });
       const isMulti = e.ctrlKey || e.metaKey;
       const isRange = e.shiftKey;
       // Shift+点击：从锚点批量选中（保留已有选择）
@@ -362,6 +364,65 @@ export default function Sidebar() {
       }
     },
     [selectionAnchor, getVisibleRowPaths, toggleFolderExpanded, openFilePreview],
+  );
+
+  /** 当前键盘操作对应的可见行：优先选择锚点/已选行，其次鼠标悬停行 */
+  const getKeyboardNavPath = useCallback((rows: string[]): string | null => {
+    if (rows.length === 0) return null;
+    if (selectionAnchor && rows.includes(selectionAnchor)) return selectionAnchor;
+    const selected = selectedPaths.find((path) => rows.includes(path));
+    if (selected) return selected;
+    if (hoveredPath && rows.includes(hoveredPath)) return hoveredPath;
+    return null;
+  }, [selectionAnchor, selectedPaths, hoveredPath]);
+
+  /** 上下键切换选中行，空格键切换选中文件夹的展开/收起状态 */
+  const handleTreeKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      // 焦点在树内（容器自身或树行）时响应；跳过输入框/按钮等交互元素
+      const target = e.target as Element | null;
+      if (target && target !== e.currentTarget) {
+        if (!treeContainerRef.current?.contains(target)) return;
+        if (target.closest("input, textarea, select, button, a, [contenteditable='true']")) return;
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const isUp = e.key === "ArrowUp";
+      const isDown = e.key === "ArrowDown";
+      const isSpace = e.key === " " || e.code === "Space";
+      if (!isUp && !isDown && !isSpace) return;
+
+      const rows = getVisibleRowPaths();
+      if (rows.length === 0) return;
+      const currentPath = getKeyboardNavPath(rows);
+      const currentIndex = currentPath ? rows.indexOf(currentPath) : -1;
+
+      if (isSpace) {
+        if (!currentPath) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const entry = entryRegistryRef.current.get(currentPath);
+        if (entry?.is_dir && !e.repeat) {
+          toggleFolderExpanded(currentPath);
+        }
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      let nextIndex: number;
+      if (currentIndex === -1) {
+        nextIndex = isDown ? 0 : rows.length - 1;
+      } else {
+        nextIndex = Math.min(rows.length - 1, Math.max(0, currentIndex + (isDown ? 1 : -1)));
+      }
+      const nextPath = rows[nextIndex];
+      setSelectedPaths([nextPath]);
+      setSelectionAnchor(nextPath);
+      setHoveredPath(nextPath);
+      const row = findSidebarRow(treeContainerRef.current, nextPath);
+      row?.scrollIntoView({ block: "nearest" });
+    },
+    [getKeyboardNavPath, getVisibleRowPaths, toggleFolderExpanded, setHoveredPath],
   );
 
   // ── 顶部标签栏右键「在左侧边栏中定位」：展开目录链、选中、滚动并高亮 ──
@@ -1475,11 +1536,14 @@ export default function Sidebar() {
       )}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-auto"
+        tabIndex={-1}
+        className="flex-1 overflow-auto focus:outline-none"
+        onKeyDown={handleTreeKeyDown}
         onContextMenu={handleEmptyAreaContextMenu}
         onDragOver={handleEmptyDragOver}
         onDrop={handleEmptyDrop}
-        onClick={() => {
+        onClick={(e) => {
+          e.currentTarget.focus({ preventScroll: true });
           setSelectedPaths([]);
           setSelectionAnchor(null);
         }}
