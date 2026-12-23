@@ -95,69 +95,8 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.zip
             src-tauri/target/release/bundle/nsis/*.zip.sig
           if-no-files-found: error
-  # ── Build (macOS ARM64) ──────────────────────────────────────────────────────
-  build-macos:
-    runs-on: macos-latest
-    env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      # ── Rust toolchain ──
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      # ── Node.js + pnpm ──────────────────────────────────────────────────
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: latest
-
-      - name: Install frontend dependencies
-        run: pnpm install --no-frozen-lockfile
-      - name: Sync version from git tag
-        run: node .github/scripts/sync-version.mjs
-
-      # ── Tests ───────────────────────────────────────────────────────────
-      - name: Run Rust unit tests
-        run: cargo test
-        working-directory: src-tauri
-
-      # ── Build ───────────────────────────────────────────────────────────
-      # bundles 必须含 app:createUpdaterArtifacts 只给 app 包生成 .app.tar.gz + .sig（纯 dmg 不出 updater 包）
-      - name: Build Tauri application (DMG)
-        run: pnpm tbuild --bundles dmg,app
-
-      # ── Upload build artifacts ──────────────────────────────────────────
-      # 多路径上传会保留目录层级,release 步骤必须用 **/ 递归 glob 取包。
-      - name: Upload DMG installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: OopsEditor-macOS
-          path: |
-            src-tauri/target/release/bundle/dmg/*.dmg
-            src-tauri/target/release/bundle/dmg/*.sig
-            src-tauri/target/release/bundle/macos/*.tar.gz
-            src-tauri/target/release/bundle/macos/*.sig
-          if-no-files-found: error
-
-  # ── Release Windows (does not wait for macOS runner availability) ───────────
+  # ── Release Windows ─────────────────────────────────────────────────────────
   release:
     needs: [build]
     runs-on: ubuntu-latest
@@ -178,8 +117,7 @@ jobs:
         run: find . -maxdepth 4 -type f | sort
 
       # updater 通道:用带签名的安装包拼装 latest.json(无签名包时脚本 exit 1 直接爆红)。
-      # 此时只有 Windows 产物,latest.json 仅包含 windows-x86_64;
-      # macOS 构建完成后由 release-macos 重新生成并补上 darwin-aarch64。
+      # 仅包含 Windows 产物 windows-x86_64。
       - name: Generate latest.json for updater
         run: node .github/scripts/gen-latest-json.mjs ${{ github.ref_name }}
 
@@ -188,7 +126,7 @@ jobs:
       - name: Generate release body from git history
         run: node .github/scripts/release-body.mjs ${{ github.ref_name }} release_body.md
 
-      - name: Create GitHub Release and upload Windows assets
+      - name: Create GitHub Release and upload assets
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
@@ -202,48 +140,3 @@ jobs:
           generate_release_notes: true
           make_latest: true
           fail_on_unmatched_files: true
-
-  # ── Release macOS (append assets once the macOS build succeeds) ─────────────
-  release-macos:
-    needs: [release, build-macos]
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository (full history)
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-
-      # 重新下载两个平台的产物,保证 latest.json 同时包含 Windows 与 macOS 条目。
-      - name: Download Windows installer
-        uses: actions/download-artifact@v4
-        with:
-          name: OopsEditor-Windows
-
-      - name: Download macOS installer
-        uses: actions/download-artifact@v4
-        with:
-          name: OopsEditor-macOS
-
-      - name: List release assets
-        run: find . -maxdepth 4 -type f | sort
-
-      - name: Regenerate latest.json with all platforms
-        run: node .github/scripts/gen-latest-json.mjs ${{ github.ref_name }}
-
-      - name: Upload macOS assets to existing release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          files=()
-          while IFS= read -r -d '' f; do
-            case "$f" in
-              *.dmg|*.tar.gz|*.tar.gz.sig|latest.json) files+=("$f") ;;
-            esac
-          done < <(find . -type f -not -path './.git/*' -print0)
-          printf 'Uploading:\n'
-          printf '  %s\n' "${files[@]}"
-          gh release upload "${{ github.ref_name }}" --clobber "${files[@]}"
