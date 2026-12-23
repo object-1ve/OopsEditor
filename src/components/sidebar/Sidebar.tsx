@@ -419,10 +419,15 @@ export default function Sidebar() {
       setSelectedPaths([nextPath]);
       setSelectionAnchor(nextPath);
       setHoveredPath(nextPath);
+      // 选中文件时在右侧编辑区以预览标签打开；文件夹不处理
+      const entry = entryRegistryRef.current.get(nextPath);
+      if (entry && !entry.is_dir && nextPath !== currentPath) {
+        void openFilePreview(entry.path, entry.size);
+      }
       const row = findSidebarRow(treeContainerRef.current, nextPath);
       row?.scrollIntoView({ block: "nearest" });
     },
-    [getKeyboardNavPath, getVisibleRowPaths, toggleFolderExpanded, setHoveredPath],
+    [getKeyboardNavPath, getVisibleRowPaths, toggleFolderExpanded, setHoveredPath, openFilePreview],
   );
 
   // ── 顶部标签栏右键「在左侧边栏中定位」：展开目录链、选中、滚动并高亮 ──
