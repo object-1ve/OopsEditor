@@ -1,0 +1,67 @@
+# =============================================================================
+# Warm build cache — weekly (and on demand) on the default branch.
+# GitHub Actions caches are scoped per ref: only caches written on the default
+# branch are visible to tag builds. Keeping main's cache fresh means a v* tag
+# build restores prebuilt Rust deps instead of compiling them from scratch.
+# =============================================================================
+
+name: Warm build cache
+
+on:
+  schedule:
+    # Every Sunday 04:00 UTC (12:00 Asia/Shanghai).
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # Keep the job id `build` aligned with release.yml so swatinem/rust-cache
+  # computes the same cache key for both workflows.
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          # Scheduled/manual runs on the default branch save the cache; any
+          # other ref only restores it.
+          save-if: ${{ github.ref_type == 'branch' }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: latest
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Rust unit tests (release)
+        run: cargo test --release
+        working-directory: src-tauri
+
+      - name: Warm release build (no bundle)
+        run: pnpm tbuild --no-bundle

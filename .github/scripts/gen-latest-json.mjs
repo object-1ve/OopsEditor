@@ -3,10 +3,11 @@
  * gen-latest-json.mjs — 为 tauri-plugin-updater 拼装 latest.json。
  *
  * 用法:
- *   node .github/scripts/gen-latest-json.mjs <tag> [搜索目录] [输出文件]
- *      <tag>      版本标签,如 v0.1.53(版本号取去掉 v 前缀的部分)
- *      搜索目录   缺省为当前目录;递归扫描其中的签名包
- *      输出文件   缺省为 <搜索目录>/latest.json
+ *   node .github/scripts/gen-latest-json.mjs <tag> [搜索目录] [输出文件] [更新说明文件]
+ *      <tag>        版本标签,如 v0.2.41(版本号取去掉 v 前缀的部分)
+ *      搜索目录     缺省为当前目录;递归扫描其中的签名包
+ *      输出文件     缺省为 <搜索目录>/latest.json
+ *      更新说明文件 可选;非空时写入 latest.json 的 notes 字段(应用内更新说明)
  *
  * 逻辑:递归找出所有 `<archive>.sig`,要求同名的 `<archive>` 存在,
  * 按文件名推断平台,signature 读 .sig 全文,url 指向本 tag 的 Release 附件:
@@ -55,9 +56,9 @@ function platformOf(archiveName) {
 }
 
 function main() {
-  const [rawTag, searchDir = ".", outFile] = process.argv.slice(2);
+  const [rawTag, searchDir = ".", outFile, notesFile] = process.argv.slice(2);
   if (!rawTag) {
-    console.error("用法: node .github/scripts/gen-latest-json.mjs <tag> [搜索目录] [输出文件]");
+    console.error("用法: node .github/scripts/gen-latest-json.mjs <tag> [搜索目录] [输出文件] [更新说明文件]");
     process.exit(2);
   }
   const version = rawTag.replace(/^v/, "");
@@ -107,8 +108,18 @@ function main() {
     process.exit(1);
   }
 
+  let notes;
+  if (notesFile) {
+    if (!existsSync(notesFile)) {
+      console.error(`更新说明文件不存在: ${notesFile}`);
+      process.exit(1);
+    }
+    notes = readFileSync(notesFile, "utf8").trim();
+  }
+
   const latest = {
     version,
+    ...(notes ? { notes } : {}),
     pub_date: new Date().toISOString(),
     platforms,
   };

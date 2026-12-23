@@ -13,11 +13,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const tag = process.env.GITHUB_REF_NAME ?? "";
+// Prefer an explicit RELEASE_VERSION resolved by the workflow (covers
+// workflow_dispatch runs where GITHUB_REF_NAME is a branch name).
+const tag = process.env.RELEASE_VERSION || process.env.GITHUB_REF_NAME || "";
 const version = tag.replace(/^v/, "");
 
 // A valid semver is required for installers. Bail silently otherwise.
-if (!/^\d+\.\d+\.\d+/.test(version)) {
+if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
   console.log(`No semver tag detected (got "${tag}"), skipping version sync.`);
   process.exit(0);
 }

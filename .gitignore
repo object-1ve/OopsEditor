@@ -44,6 +44,11 @@ target/
 .ps-tmp/
 tests/
 
+# CI release staging (release.yml)
+release-assets/
+release_body.md
+release_notes.md
+
 # Vditor runtime assets copied by scripts/copy-vditor-assets.mjs
 public/vditor/
 

@@ -1,14 +1,9 @@
 # =============================================================================
-# Build and Release — triggered ONCE per tag push (v*), never on branch push.
-# =============================================================================
-# Design rationale (following GitHub official guidance):
-#   on.push.tags        – runs ONLY when a matching tag is pushed, not on
-#                         branch commits or PRs. One tag = one workflow run.
-#   softprops/action-gh-release@v3 – the de-facto standard action wrapping the
-#                         GitHub Releases API (successor to the deprecated
-#                         actions/create-release). Node 24 runtime.
-#   generate_release_notes:true – auto-generates notes from merged PRs / commits
-#                         (GitHub's built-in release notes generator).
+# Build and Release — one tag push (v*) = one full build + release.
+# Pushes to main that touch dependency manifests only warm the default-branch
+# cache: GitHub Actions caches are scoped per ref, so a cache written on one
+# tag is invisible to another tag; only main-branch caches are visible to tag
+# runs. Mirrors OopsHelper's release pipeline.
 # =============================================================================
 
 name: Build and Release
@@ -16,34 +11,37 @@ name: Build and Release
 on:
   push:
     tags:
-      - 'v*'             # matches v-prefixed tags, e.g. v0.1.29 — one run per tag.
-  workflow_dispatch:    # allow manual trigger from Actions tab
+      - 'v*'
+    branches:
+      - main
+    paths:
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'src-tauri/Cargo.toml'
+      - 'src-tauri/Cargo.lock'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
 
-# ── Permissions ──────────────
 permissions:
-  contents: write       # required by softprops/action-gh-release to create the
-                        # release and upload assets.
+  contents: write
+  issues: read
 
-# ── Environment ──────────────────────────────────────────────────────────────
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
 
-# ── Jobs ─────────────────────────────────────────────────────────────────────
 jobs:
-
-  # ── Build (Windows x64) ─────────────────────────────────────────────────────
   build:
     runs-on: windows-latest
-    env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+    timeout-minutes: 45
 
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (full history)
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
 
-      # ── Rust toolchain ──────────────────────────────────────────────────
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -53,90 +51,138 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-
-      # ── Node.js + pnpm ──────────────────────────────────────────────────
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
+          # Tag-scoped caches are never restored by other tags; only main-branch
+          # caches are visible to tag runs, so skip the wasted save on tags.
+          save-if: ${{ github.ref_type == 'branch' }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: latest
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
       - name: Install frontend dependencies
-        run: pnpm install --no-frozen-lockfile
-      - name: Sync version from git tag
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $tag = $env:GITHUB_REF_NAME
+            $version = $tag -replace "^v", ""
+            if ($version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+              throw "Tag '$tag' is not a version tag (expected vX.Y.Z)."
+            }
+          } else {
+            $latestTag = git describe --tags --abbrev=0 2>$null
+            if ($LASTEXITCODE -eq 0 -and $latestTag) {
+              $tag = $latestTag.Trim()
+              $version = $tag -replace "^v", ""
+            } else {
+              $config = Get-Content -Raw -LiteralPath "src-tauri/tauri.conf.json" | ConvertFrom-Json
+              $version = $config.version
+              $tag = "v$version"
+            }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $version (tag: $tag)"
+
+      - name: Sync version
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: node .github/scripts/sync-version.mjs
 
-      # ── Tests ───────────────────────────────────────────────────────────
-      - name: Run Rust unit tests
-        run: cargo test
+      - name: Run Rust unit tests (release)
+        # Use the release profile so `pnpm tbuild` below reuses the compiled
+        # dependencies instead of building the tree twice (debug + release).
+        run: cargo test --release
         working-directory: src-tauri
 
-      # ── Build ───────────────────────────────────────────────────────────
       - name: Build Tauri application (MSI)
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: pnpm tbuild --bundles msi
 
-      # ── Upload build artifacts ──────────────────────────────────────────
-      # 多路径上传会保留目录层级,release 步骤必须用 **/ 递归 glob 取包。
-      - name: Upload MSI installer
+      # Branch pushes only warm the cache with the exact release build (frontend
+      # + cargo custom-protocol feature), so tag builds restore prebuilt deps.
+      - name: Warm release build (no bundle)
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        run: pnpm tbuild --no-bundle
+
+      - name: Stage release assets
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          Remove-Item -LiteralPath release-assets -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path release-assets -Force | Out-Null
+          $msi = Join-Path "src-tauri/target/release/bundle/msi" "OopsEditor_$($env:VERSION)_x64_zh-CN.msi"
+          if (-not (Test-Path -LiteralPath $msi)) { throw "Missing MSI installer: $msi" }
+          $sig = "$msi.sig"
+          if (-not (Test-Path -LiteralPath $sig)) { throw "Missing updater signature: $sig" }
+          Copy-Item -LiteralPath $msi -Destination release-assets
+          Copy-Item -LiteralPath $sig -Destination release-assets
+
+          $files = Get-ChildItem -LiteralPath release-assets -File | Sort-Object Name
+          $sums = foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $sums | Set-Content -LiteralPath "release-assets/SHA256SUMS.txt" -Encoding ascii
+          Get-ChildItem -LiteralPath release-assets -File | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Generate release body from git history
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .github/scripts/release-body.mjs $env:TAG release_body.md
+
+      - name: Generate updater release notes from git history
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: node .github/scripts/release-body.mjs $env:TAG release_notes.md --notes
+
+      - name: Generate latest.json for updater
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: node .github/scripts/gen-latest-json.mjs $env:TAG release-assets release-assets/latest.json release_notes.md
+
+      - name: Upload build artifacts
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: OopsEditor-Windows
-          path: |
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/msi/*.sig
-            src-tauri/target/release/bundle/msi/*.zip
-            src-tauri/target/release/bundle/msi/*.zip.sig
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/nsis/*.sig
-            src-tauri/target/release/bundle/nsis/*.zip
-            src-tauri/target/release/bundle/nsis/*.zip.sig
+          name: OopsEditor-${{ steps.version.outputs.version }}-windows-x64
+          path: release-assets/*
           if-no-files-found: error
 
-  # ── Release Windows ─────────────────────────────────────────────────────────
-  release:
-    needs: [build]
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository (full history)
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Download MSI installer
-        uses: actions/download-artifact@v4
-        with:
-          name: OopsEditor-Windows
-
-      - name: List release assets
-        run: find . -maxdepth 4 -type f | sort
-
-      # updater 通道:用带签名的安装包拼装 latest.json(无签名包时脚本 exit 1 直接爆红)。
-      # 仅包含 Windows 产物 windows-x86_64。
-      - name: Generate latest.json for updater
-        run: node .github/scripts/gen-latest-json.mjs ${{ github.ref_name }}
-
-      # 发布正文由 release-body.mjs 从 git 提交历史自动生成(上一个标签..当前标签),
-      # 无需手动维护 CHANGELOG。脚本把正文写入临时文件,再用 body_path 指定。
-      - name: Generate release body from git history
-        run: node .github/scripts/release-body.mjs ${{ github.ref_name }} release_body.md
-
-      - name: Create GitHub Release and upload assets
+      - name: Create GitHub Release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
-          # body_path 指定 release-body.mjs 生成的正文;generate_release_notes 追加自动生成的对比链接。
           body_path: release_body.md
           files: |
-            **/*.msi
-            **/*.msi.sig
-            **/latest.json
+            release-assets/OopsEditor_*.msi
+            release-assets/OopsEditor_*.msi.sig
+            release-assets/SHA256SUMS.txt
+            release-assets/latest.json
           generate_release_notes: true
           make_latest: true
           fail_on_unmatched_files: true
