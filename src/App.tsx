@@ -1,5 +1,5 @@
 import { useEffect, useCallback, useRef, useState, useMemo } from "react";
-import { Terminal, PanelRightClose, Plus, X, UploadCloud, ChevronsUp, Minimize2, ChevronLeft, ChevronRight, CopyX, FileText, Image, Link, ListChecks, PanelLeftClose, PanelLeftOpen, PanelRightOpen, SplitSquareHorizontal, Settings } from "lucide-react";
+import { Terminal, PanelRightClose, Plus, X, UploadCloud, ChevronsUp, Minimize2, ChevronLeft, ChevronRight, CopyX, FileText, Image, Link, PanelLeftClose, PanelLeftOpen, PanelRightOpen, SplitSquareHorizontal, Settings } from "lucide-react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize, LogicalPosition } from "@tauri-apps/api/dpi";
@@ -16,7 +16,6 @@ import UpdateDialog from "@/components/UpdateDialog";
 import { checkForUpdates } from "@/hooks/useUpdater";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import ContextMenu from "@/components/ContextMenu";
-import UpgradePanel from "@/components/UpgradePanel";
 import { useEditorStore } from "@/store/editor";
 import { detectLanguage, isPreviewOnlyLanguage } from "@/types";
 import { saveSetting, loadSettings } from "@/utils/settings";
@@ -84,7 +83,6 @@ function App() {
   const [isAppReady, setIsAppReady] = useState(false);
   const [isTerminalExpanded, setIsTerminalExpanded] = useState(false);
   const [terminalContextMenu, setTerminalContextMenu] = useState<{ x: number; y: number; terminalId: string } | null>(null);
-  const [showUpgradePanel, setShowUpgradePanel] = useState(false);
   const [isSidebarFileDragging, setIsSidebarFileDragging] = useState(false);
   const isResizingTerminal = useRef(false);
   const editorWorkspaceRef = useRef<HTMLDivElement>(null);
@@ -855,13 +853,6 @@ function App() {
             >
               <Terminal size={14} />
             </button>
-            <button
-              onClick={() => setShowUpgradePanel(true)}
-              className="p-1 rounded hover:bg-surface text-text-muted hover:text-accent transition-colors cursor-pointer"
-              title="升级日志"
-            >
-              <ListChecks size={14} />
-            </button>
 
             <span className="text-border mx-1">|</span>
 
@@ -1001,7 +992,6 @@ function App() {
       <ConfirmModal />
       <UpdateDialog />
       <SettingsModal />
-      {showUpgradePanel && <UpgradePanel onClose={() => setShowUpgradePanel(false)} />}
       <Toast />
     </div>
   );
