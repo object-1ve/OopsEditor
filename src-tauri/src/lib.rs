@@ -227,13 +227,15 @@ use chat::{
 
 // ── 原有命令 ──
 
-#[tauri::command]
+// 文件读取/目录与元数据查询放到线程池执行：同步命令会占用主线程，
+// 遇到杀软扫描（.bat 等脚本）或慢盘/网络盘时会表现为点击文件后整个界面卡死。
+#[tauri::command(async)]
 fn read_file(path: String) -> Result<String, String> {
     let bytes = fs::read(&path).map_err(|e| format!("读取文件失败: {}", e))?;
     decode_text_bytes(&bytes).map_err(|e| format!("读取文件失败: {}", e))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_file_as_base64(path: String) -> Result<String, String> {
     let bytes = fs::read(&path).map_err(|e| format!("读取文件失败: {}", e))?;
     Ok(STANDARD.encode(bytes))
@@ -318,12 +320,12 @@ fn move_item(source_path: String, target_path: String) -> Result<(), String> {
     remove_result.map_err(|e| format!("移动失败: {}", e))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn is_directory(path: String) -> bool {
     fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn path_exists(path: String) -> bool {
     std::path::Path::new(&path).exists()
 }
@@ -343,7 +345,7 @@ struct FileInfo {
     modified_at: u64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
     let entries = fs::read_dir(&path).map_err(|e| format!("读取目录失败: {}", e))?;
     let mut result = Vec::new();
@@ -419,7 +421,7 @@ async fn get_file_hash(path: String) -> Result<String, String> {
     compute_file_hash(&path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_file_info(path: String) -> Result<FileInfo, String> {
     let metadata = fs::metadata(&path).map_err(|e| format!("获取文件信息失败: {}", e))?;
     let modified_at = metadata
